@@ -3,8 +3,10 @@
 import { useState } from "react";
 import Link from "next/link";
 import { AUTH_TEXT_INPUT_CLASS } from "@/lib/auth-field-classes";
+import { authErrorMessage } from "@/lib/auth-errors";
 import { getPublicSiteOrigin } from "@/lib/site-origin";
 import { createClient } from "@/lib/supabase/client";
+import ResendConfirmationButton from "@/components/auth/ResendConfirmationButton";
 
 export default function SignupPage() {
   const [email, setEmail] = useState("");
@@ -31,19 +33,22 @@ export default function SignupPage() {
     const supabase = createClient();
     const siteOrigin = getPublicSiteOrigin() || window.location.origin;
     const { error } = await supabase.auth.signUp({
-      email,
+      email: email.trim(),
       password,
       options: {
+        // Default templates use this (PKCE). Custom templates link to /confirm.
         emailRedirectTo: `${siteOrigin}/callback`,
       },
     });
 
     if (error) {
-      setError(error.message);
+      setError(authErrorMessage(error));
       setLoading(false);
       return;
     }
 
+    // Supabase returns success even for an already-registered email (to
+    // prevent account enumeration), so the same screen is always shown.
     setSubmitted(true);
   }
 
@@ -58,11 +63,14 @@ export default function SignupPage() {
           <p className="text-sm text-slate-600 dark:text-slate-400">
             We sent a confirmation link to{" "}
             <span className="font-medium">{email}</span>. Click it to activate
-            your account, then{" "}
+            your account. You can open it on any device.
+          </p>
+          <ResendConfirmationButton email={email.trim()} />
+          <p className="mt-6 text-sm text-slate-600 dark:text-slate-400">
+            Already confirmed?{" "}
             <Link href="/login" className="text-blue-600 hover:underline dark:text-blue-400">
-              sign in
+              Sign in
             </Link>
-            .
           </p>
         </div>
       </div>
@@ -78,10 +86,7 @@ export default function SignupPage() {
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label
-              htmlFor="email"
-              className="block text-sm font-medium text-slate-700 dark:text-slate-300"
-            >
+            <label htmlFor="email" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
               Email
             </label>
             <input
@@ -96,16 +101,14 @@ export default function SignupPage() {
           </div>
 
           <div>
-            <label
-              htmlFor="password"
-              className="block text-sm font-medium text-slate-700 dark:text-slate-300"
-            >
+            <label htmlFor="password" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
               Password
             </label>
             <input
               id="password"
               type="password"
               required
+              minLength={8}
               autoComplete="new-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -114,10 +117,7 @@ export default function SignupPage() {
           </div>
 
           <div>
-            <label
-              htmlFor="confirm"
-              className="block text-sm font-medium text-slate-700 dark:text-slate-300"
-            >
+            <label htmlFor="confirm" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
               Confirm password
             </label>
             <input
@@ -148,10 +148,7 @@ export default function SignupPage() {
 
         <p className="mt-4 text-center text-sm text-slate-600 dark:text-slate-400">
           Already have an account?{" "}
-          <Link
-            href="/login"
-            className="font-medium text-blue-600 hover:underline dark:text-blue-400"
-          >
+          <Link href="/login" className="font-medium text-blue-600 hover:underline dark:text-blue-400">
             Sign in
           </Link>
         </p>

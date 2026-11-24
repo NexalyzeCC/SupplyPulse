@@ -64,7 +64,6 @@ Create **`supplypulse-frontend/.env.local`** (never commit real secrets).
 |----------|-------------|
 | `SUPABASE_URL` | Same project URL as above |
 | `SUPABASE_SERVICE_ROLE_KEY` | Service role key (server only) |
-| `SUPABASE_ANON_KEY` | Used by `auth-login` / `auth-signup` helpers |
 | `APP_URL` | Site origin for CORS/checkout return URLs (`https://...`) |
 | `URL` | Netlify provides this automatically; used by scheduled scans to call functions |
 | `SCHEDULED_SECRET` | Shared secret header for invoking `score-supplier` from `scheduled-scan` |

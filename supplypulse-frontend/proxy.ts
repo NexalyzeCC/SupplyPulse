@@ -5,7 +5,15 @@ import { NextResponse, type NextRequest } from "next/server";
 const PROTECTED_PREFIXES = ["/dashboard", "/suppliers", "/alerts", "/profile"];
 
 // Routes that are always public
-const PUBLIC_ROUTES = new Set(["/", "/login", "/signup", "/callback"]);
+const PUBLIC_ROUTES = new Set([
+  "/",
+  "/login",
+  "/signup",
+  "/callback",
+  "/confirm",
+  "/forgot-password",
+  "/reset-password",
+]);
 
 function isProtected(pathname: string): boolean {
   return PROTECTED_PREFIXES.some(

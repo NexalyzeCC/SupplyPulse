@@ -50,7 +50,6 @@ supplypulse-frontend/
 │   ├── suppliers.js, alerts.js      # Supplier CRUD, alert prefs
 │   ├── score-supplier.js            # Runs agent loop; persists scores / signals
 │   ├── score-status.js, score-history.js
-│   ├── auth-login.js, auth-signup.js
 │   ├── create-checkout.js, billing-portal.js, stripe-webhook.js
 │   ├── scheduled-scan.js           # Cron: invokes scoring for due suppliers
 │   ├── delete-account.js

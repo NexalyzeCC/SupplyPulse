@@ -2,8 +2,11 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { Lock, Loader2, AlertTriangle } from "lucide-react";
+import { Lock, Loader2, AlertTriangle, Mail } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { authErrorMessage } from "@/lib/auth-errors";
+import { getPublicSiteOrigin } from "@/lib/site-origin";
+
 
 interface Props {
   email:       string;
@@ -107,6 +110,15 @@ export default function AccountSection({ email, memberSince }: Props) {
         icon={Lock}
       >
         <PasswordForm currentEmail={email} />
+      </Card>
+
+            {/* ── Change email ── */}
+      <Card
+        title="Change email"
+        description="We'll send a confirmation link to both your current and new address."
+        icon={Mail}
+      >
+        <EmailForm currentEmail={email} />
       </Card>
     </div>
   );
@@ -282,6 +294,151 @@ function PasswordForm({ currentEmail }: { currentEmail: string }) {
             </>
           ) : (
             "Update password"
+          )}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// ─── Email form ──────────────────────────────────────────────────────────────
+
+function EmailForm({ currentEmail }: { currentEmail: string }) {
+  const [newEmail, setNewEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [sentTo, setSentTo] = useState<string | null>(null);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+
+    const target = newEmail.trim().toLowerCase();
+    if (!target) return setError("Enter a new email address.");
+    if (target === currentEmail.toLowerCase())
+      return setError("That's already your email address.");
+    if (!password) return setError("Enter your current password.");
+
+    setSubmitting(true);
+    try {
+      const supabase = createClient();
+
+      // Re-authenticate so a hijacked open session can't take over the account.
+      const { error: signInErr } = await supabase.auth.signInWithPassword({
+        email: currentEmail,
+        password,
+      });
+      if (signInErr) {
+        setError("Current password is incorrect.");
+        return;
+      }
+
+      const origin = getPublicSiteOrigin() || window.location.origin;
+      const { error: updateErr } = await supabase.auth.updateUser(
+        { email: target },
+        // Default templates use this (PKCE). Custom template links to /confirm.
+        { emailRedirectTo: `${origin}/callback?next=/profile` },
+      );
+      if (updateErr) {
+        setError(authErrorMessage(updateErr));
+        return;
+      }
+
+      setSentTo(target);
+      setNewEmail("");
+      setPassword("");
+      toast.success("Check both inboxes", {
+        description: `Confirm the change from ${currentEmail} and ${target}.`,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Network error.");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (sentTo) {
+    return (
+      <div className="space-y-3 text-sm text-slate-600 dark:text-slate-400">
+        <p>
+          Confirmation links were sent to <strong>{currentEmail}</strong> and{" "}
+          <strong>{sentTo}</strong>. Your email changes once both are confirmed.
+        </p>
+        <button
+          type="button"
+          onClick={() => setSentTo(null)}
+          className="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400"
+        >
+          Use a different address
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label
+            htmlFor="new-email"
+            className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300"
+          >
+            New email
+          </label>
+          <input
+            id="new-email"
+            type="email"
+            autoComplete="email"
+            value={newEmail}
+            onChange={(e) => {
+              setNewEmail(e.target.value);
+              setError(null);
+            }}
+            className={inputCls(!!error)}
+          />
+        </div>
+        <div>
+          <label
+            htmlFor="email-current-pwd"
+            className="mb-1.5 block text-xs font-medium text-slate-700 dark:text-slate-300"
+          >
+            Current password
+          </label>
+          <input
+            id="email-current-pwd"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              setError(null);
+            }}
+            className={inputCls(!!error)}
+          />
+        </div>
+      </div>
+
+      {error && (
+        <p className="flex items-center gap-1 text-xs text-red-600 dark:text-red-400" role="alert">
+          <AlertTriangle className="h-3 w-3 shrink-0" />
+          {error}
+        </p>
+      )}
+
+      <div className="flex justify-end">
+        <button
+          type="submit"
+          disabled={submitting}
+          className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {submitting ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Sending…
+            </>
+          ) : (
+            "Change email"
           )}
         </button>
       </div>

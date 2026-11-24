@@ -7,6 +7,7 @@ import PlanSection from "@/components/profile/PlanSection";
 import NotificationSection from "@/components/profile/NotificationSection";
 import DangerZone from "@/components/profile/DangerZone";
 import BillingReturnToast from "@/components/profile/BillingReturnToast";
+import EmailChangeToast from "@/components/profile/EmailChangeToast";
 
 // ─── Page metadata ───────────────────────────────────────────────────────────
 
@@ -61,7 +62,7 @@ async function loadProfile() {
 export default async function ProfilePage({
   searchParams,
 }: {
-  searchParams: Promise<{ upgraded?: string; canceled?: string }>;
+  searchParams: Promise<{ upgraded?: string; canceled?: string; email_change?: string }>;
 }) {
   const { user, subscription, supplierCount } = await loadProfile();
   const params = await searchParams;
@@ -73,6 +74,8 @@ export default async function ProfilePage({
         upgraded={params.upgraded === "1"}
         canceled={params.canceled === "1"}
       />
+
+      <EmailChangeToast status={params.email_change} />
 
       {/* ── Page header ── */}
       <header className="flex items-center gap-4">
