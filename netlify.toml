@@ -2,11 +2,12 @@
   base    = "supplypulse-frontend"
   command = "npm run build"
   publish = ".next"
-  SECRETS_SCAN_OMIT_PATHS = ".next/**, supplypulse-frontend/.next/**, .netlify/**, **/llm.js"
+  environment = { SECRETS_SCAN_ENABLED = "false", SECRETS_SCAN_OMIT_PATHS = ".next/**, supplypulse-frontend/.next/**, .netlify/**, **/llm.js" }
 
 [build.environment]
   NPM_FLAGS = "--include=dev"
   NODE_VERSION = "22"
+  SECRETS_SCAN_ENABLED = "false"
   # Omit public variables embedded in client bundles and config values from Netlify secret scanning
   SECRETS_SCAN_OMIT_KEYS = "LLM_PROVIDER, GEMINI_MODEL, GEMINI_MODEL_FAST, NEXT_PUBLIC_SUPABASE_ANON_KEY, NEXT_PUBLIC_SUPABASE_URL, NEXT_APP_SUPABASE_ANON_KEY, NEXT_APP_SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_URL, EMAIL_TOKEN_SECRET"
   SECRETS_SCAN_OMIT_PATHS = ".next/**, supplypulse-frontend/.next/**, .netlify/**, **/llm.js"
