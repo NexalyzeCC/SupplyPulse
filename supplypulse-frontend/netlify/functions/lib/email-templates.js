@@ -160,6 +160,87 @@ function accountDeletedEmail({ subscriptionCanceled }) {
   };
 }
 
+// ─── Digest ──────────────────────────────────────────────────────────────────
+
+function scoreColor(score) {
+  if (score >= 70) return "#16a34a";
+  if (score >= 40) return "#d97706";
+  return "#dc2626";
+}
+
+function formatChange(change) {
+  if (change == null) return "—";
+  if (change === 0) return "±0";
+  return change > 0 ? `+${change}` : `−${Math.abs(change)}`;
+}
+
+/**
+ * @param {{
+ *   frequency: "daily"|"weekly",
+ *   rows: Array<{ name: string, score: number|null, change: number|null }>,
+ *   alertsCount: number,
+ *   unsubscribeUrl: string,
+ * }} p
+ */
+function digestEmail({ frequency, rows, alertsCount, unsubscribeUrl }) {
+  const base = appUrl();
+  const period = frequency === "daily" ? "day" : "week";
+  const scored = rows.filter((r) => r.score != null);
+  const atRisk = scored.filter((r) => r.score < 40).length;
+
+  const subject =
+    `Your ${frequency} SupplyPulse digest: ` +
+    (atRisk > 0 ? `${atRisk} supplier${atRisk === 1 ? "" : "s"} at risk` : "all suppliers stable");
+
+  const summary =
+    `${scored.length} supplier${scored.length === 1 ? "" : "s"} scored` +
+    ` · ${atRisk} at risk` +
+    ` · ${alertsCount} alert${alertsCount === 1 ? "" : "s"} this ${period}`;
+
+  const cell = "padding:8px 0;border-bottom:1px solid #f1f5f9;font-size:14px";
+  const tableRows = rows
+    .map((r) => {
+      const score = r.score == null
+        ? `<span style="color:#94a3b8">not scanned</span>`
+        : `<strong style="color:${scoreColor(r.score)}">${r.score}</strong>`;
+      return `<tr>
+        <td style="${cell};color:#0f172a">${esc(r.name)}</td>
+        <td style="${cell};text-align:right">${score}</td>
+        <td style="${cell};text-align:right;color:#64748b;width:56px">${esc(formatChange(r.change))}</td>
+      </tr>`;
+    })
+    .join("");
+
+  const html = renderLayout({
+    title: `Your ${frequency} supplier digest`,
+    preheader: summary,
+    bodyHtml:
+      paragraph(esc(summary)) +
+      `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:0 0 20px">
+        <tr>
+          <th align="left" style="font-size:12px;color:#94a3b8;font-weight:600;padding-bottom:4px">Supplier</th>
+          <th align="right" style="font-size:12px;color:#94a3b8;font-weight:600;padding-bottom:4px">Score</th>
+          <th align="right" style="font-size:12px;color:#94a3b8;font-weight:600;padding-bottom:4px">Change</th>
+        </tr>
+        ${tableRows}
+      </table>` +
+      button(`${base}/dashboard`, "Open dashboard"),
+    footerHtml:
+      `<p style="margin:0">You receive this ${esc(frequency)} digest for your SupplyPulse account. ` +
+      `<a href="${esc(`${base}/profile`)}" style="color:#94a3b8">Change frequency</a> · ` +
+      `<a href="${esc(unsubscribeUrl)}" style="color:#94a3b8">Unsubscribe</a></p>`,
+  });
+
+  const text =
+    `${summary}\n\n` +
+    rows
+      .map((r) => `- ${r.name}: ${r.score == null ? "not scanned" : r.score} (${formatChange(r.change)})`)
+      .join("\n") +
+    `\n\nDashboard: ${base}/dashboard\nUnsubscribe: ${unsubscribeUrl}`;
+
+  return { subject, html, text };
+}
+
 module.exports = {
   PLAN_NAMES,
   planName,
@@ -168,4 +249,5 @@ module.exports = {
   welcomeEmail,
   planChangedEmail,
   accountDeletedEmail,
+  digestEmail,
 };

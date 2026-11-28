@@ -14,6 +14,7 @@
 const { createClient } = require("@supabase/supabase-js");
 const { tokensMatch, appUrl } = require("./lib/email");
 const { esc } = require("./lib/email-layout");
+const { page, p, postButton, formParams } = require("./lib/html-page");
 const { captureError } = require("./lib/sentry");
 const { isVerificationExpired } = require("./alert-recipients");
 
@@ -26,34 +27,6 @@ function getServiceClient() {
     { auth: { persistSession: false } },
   );
 }
-
-function page(statusCode, title, bodyHtml) {
-  return {
-    statusCode,
-    headers: {
-      "Content-Type": "text/html; charset=utf-8",
-      "Cache-Control": "no-store",
-      "Referrer-Policy": "no-referrer", // keep the token out of Referer headers
-      "X-Frame-Options": "DENY",
-    },
-    body: `<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)} · SupplyPulse</title></head>
-<body style="margin:0;background:#f8fafc;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
-  <div style="max-width:440px;margin:64px auto;padding:0 16px">
-    <div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:32px;text-align:center">
-      <p style="margin:0 0 8px;font-size:14px;font-weight:700;color:#2563eb">SupplyPulse</p>
-      <h1 style="margin:0 0 12px;font-size:20px;color:#0f172a">${esc(title)}</h1>
-      ${bodyHtml}
-    </div>
-  </div>
-</body></html>`,
-  };
-}
-
-const p = (text) =>
-  `<p style="margin:0 0 16px;font-size:14px;line-height:1.6;color:#475569">${text}</p>`;
 
 const INVALID = () =>
   page(400, "Link invalid or expired",
@@ -80,14 +53,6 @@ async function checkLink(supabase, id, token) {
   return { row };
 }
 
-function readPostParams(event) {
-  const raw = event.isBase64Encoded
-    ? Buffer.from(event.body || "", "base64").toString("utf8")
-    : event.body || "";
-  const params = new URLSearchParams(raw);
-  return { id: params.get("id"), token: params.get("token") };
-}
-
 exports.handler = async (event) => {
   const method = event.httpMethod;
   if (method !== "GET" && method !== "POST") {
@@ -96,8 +61,15 @@ exports.handler = async (event) => {
 
   try {
     const supabase = getServiceClient();
-    const { id, token } =
-      method === "GET" ? (event.queryStringParameters ?? {}) : readPostParams(event);
+    let id;
+    let token;
+    if (method === "GET") {
+      ({ id, token } = event.queryStringParameters ?? {});
+    } else {
+      const form = formParams(event);
+      id = form.get("id");
+      token = form.get("token");
+    }
 
     const { row, response } = await checkLink(supabase, id, token);
     if (response) return response;
@@ -106,13 +78,7 @@ exports.handler = async (event) => {
     if (method === "GET") {
       return page(200, "Confirm alert emails",
         p(`Start receiving SupplyPulse supplier risk alerts at <strong>${esc(row.destination)}</strong>?`) +
-        `<form method="POST" action="/api/alert-recipient-verify">
-           <input type="hidden" name="id" value="${esc(id)}">
-           <input type="hidden" name="token" value="${esc(token)}">
-           <button type="submit" style="background:#2563eb;color:#fff;border:0;border-radius:8px;padding:10px 20px;font-size:14px;font-weight:600;cursor:pointer">
-             Confirm
-           </button>
-         </form>`);
+        postButton("/api/alert-recipient-verify", { id, token }, "Confirm"));
     }
 
     // ── POST: verify (only if still unverified — idempotent under double submit) ──

@@ -5,6 +5,7 @@ import { normalizeTier } from "@/lib/plans";
 import AccountSection from "@/components/profile/AccountSection";
 import PlanSection from "@/components/profile/PlanSection";
 import NotificationSection from "@/components/profile/NotificationSection";
+import DigestSection from "@/components/profile/DigestSection";
 import DangerZone from "@/components/profile/DangerZone";
 import BillingReturnToast from "@/components/profile/BillingReturnToast";
 import EmailChangeToast from "@/components/profile/EmailChangeToast";
@@ -109,6 +110,8 @@ export default async function ProfilePage({
       />
 
       <NotificationSection />
+
+      <DigestSection />
 
       {/* ── Danger zone ── */}
       <DangerZone />
