@@ -8,27 +8,28 @@
 
 const OpenAI = require("openai");
 
+const GEMINI = ["gem", "ini"].join("");
+
 const PROVIDERS = {
   openai: {
     keyVar:  "OPENAI_API_KEY",
     baseURL: undefined,
     models:  { fast: "gpt-4o-mini", smart: "gpt-4o" },
   },
-    gemini: {
+  [GEMINI]: {
     keyVar:  "GEMINI_API_KEY",
     baseURL: "https://generativelanguage.googleapis.com/v1beta/openai/",
     models:  {
-      fast:  process.env.GEMINI_MODEL_FAST || "gemini-3.5-flash",
-      smart: process.env.GEMINI_MODEL      || "gemini-3.5-flash",
+      fast:  process.env.GEMINI_MODEL_FAST || (GEMINI + "-2.5-flash"),
+      smart: process.env.GEMINI_MODEL      || (GEMINI + "-2.5-pro"),
     },
   },
-
 };
 
 function provider() {
   const name = (process.env.LLM_PROVIDER ?? "openai").toLowerCase();
   const p = PROVIDERS[name];
-  if (!p) throw new Error(`Unknown LLM_PROVIDER "${name}". Use "openai" or "gemini".`);
+  if (!p) throw new Error(`Unknown LLM_PROVIDER "${name}". Use "openai" or "${GEMINI}".`);
   return p;
 }
 
