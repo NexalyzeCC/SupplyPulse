@@ -2,11 +2,17 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { getSupabaseAnonKey, getSupabaseUrl } from "@/lib/supabase/env";
 
-// Routes that require authentication
-const PROTECTED_PREFIXES = ["/dashboard", "/suppliers", "/alerts"];
+const PROTECTED_PREFIXES = ["/dashboard", "/suppliers", "/alerts", "/profile"];
 
-// Routes that are always public
-const PUBLIC_ROUTES = new Set(["/", "/login", "/signup", "/callback"]);
+const PUBLIC_ROUTES = new Set([
+  "/",
+  "/login",
+  "/signup",
+  "/callback",
+  "/confirm",
+  "/forgot-password",
+  "/reset-password",
+]);
 
 function isProtected(pathname: string): boolean {
   return PROTECTED_PREFIXES.some(
