@@ -12,6 +12,9 @@ interface Recipient {
   channel: "email" | "slack";
   destination: string;
   enabled: boolean;
+  /** null = email awaiting confirmation; no alerts are sent to it yet. */
+  verified_at: string | null;
+  verify_sent_at: string | null;
 }
 
 async function authHeaders(): Promise<HeadersInit | null> {
@@ -85,11 +88,24 @@ export default function NotificationSection() {
         headers: { ...headers, "Content-Type": "application/json" },
         body: JSON.stringify({ channel, destination: destination.trim() }),
       });
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      const data = (await res.json().catch(() => ({}))) as Partial<Recipient> & {
+        error?: string;
+        verification_sent?: boolean;
+      };
       if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
 
       setDestination("");
-      toast.success("Destination added");
+      if (data.verified_at) {
+        toast.success("Destination added");
+      } else if (data.verification_sent) {
+        toast.success("Verification email sent", {
+          description: `${data.destination} must confirm before it receives alerts.`,
+        });
+      } else {
+        toast.warning("Destination added, but the verification email failed", {
+          description: "Use Resend next to it to try again.",
+        });
+      }
       await load();
     } catch (err) {
       toast.error("Could not add destination", {
@@ -97,6 +113,28 @@ export default function NotificationSection() {
       });
     } finally {
       setAdding(false);
+    }
+  }
+
+  async function resendVerification(r: Recipient) {
+    const headers = await authHeaders();
+    if (!headers) return;
+
+    try {
+      const res = await fetch(apiUrl("alert-recipients"), {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "resend_verification", id: r.id }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(data.error ?? `HTTP ${res.status}`);
+
+      toast.success("Verification email sent", { description: r.destination });
+      await load();
+    } catch (err) {
+      toast.error("Could not resend verification", {
+        description: err instanceof Error ? err.message : "Network error.",
+      });
     }
   }
 
@@ -179,6 +217,23 @@ export default function NotificationSection() {
               <span className="min-w-0 flex-1 truncate text-sm text-slate-700 dark:text-slate-200">
                 {r.destination}
               </span>
+              {r.channel === "email" && !r.verified_at && (
+                <span className="flex items-center gap-1.5">
+                  <span
+                    title="No alerts are sent here until the recipient confirms"
+                    className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:bg-amber-500/15 dark:text-amber-300"
+                  >
+                    Pending verification
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void resendVerification(r)}
+                    className="text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+                  >
+                    Resend
+                  </button>
+                </span>
+              )}
               {r.supplier_id && (
                 <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">
                   One supplier

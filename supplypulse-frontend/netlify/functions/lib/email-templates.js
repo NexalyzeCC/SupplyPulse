@@ -1,0 +1,171 @@
+/**
+ * Builders for account / product emails (alerts live in email-template.js).
+ * Each returns { subject, html, text } ready for sendEmail().
+ */
+
+const { appUrl, esc, paragraph, button, renderLayout } = require("./email-layout");
+
+// Display names — keep in sync with PLANS in src/lib/plans.ts.
+const PLAN_NAMES = { starter: "Free", pro: "Teams", enterprise: "Business" };
+const PLAN_RANK  = { starter: 0, pro: 1, enterprise: 2 };
+
+function planName(tier) {
+  return PLAN_NAMES[tier] ?? PLAN_NAMES.starter;
+}
+
+/** @returns {"upgrade"|"downgrade"|null} null when nothing user-visible changed. */
+function planChangeDirection(fromTier, toTier) {
+  const from = PLAN_RANK[fromTier] ?? 0;
+  const to   = PLAN_RANK[toTier] ?? 0;
+  if (to > from) return "upgrade";
+  if (to < from) return "downgrade";
+  return null;
+}
+
+function formatLimit(limit) {
+  return Number.isFinite(limit) ? String(limit) : "unlimited";
+}
+
+// ─── Alert recipient verification ────────────────────────────────────────────
+
+/**
+ * @param {{ ownerEmail: string, verifyUrl: string }} p
+ */
+function recipientVerifyEmail({ ownerEmail, verifyUrl }) {
+  const subject = "Confirm you want SupplyPulse alerts";
+  const html = renderLayout({
+    title: "Confirm your email for supplier alerts",
+    preheader: `${ownerEmail} added you as an alert recipient.`,
+    bodyHtml:
+      paragraph(
+        `<strong>${esc(ownerEmail)}</strong> added this address to receive SupplyPulse ` +
+        `supplier risk alerts. Confirm to start receiving them.`,
+      ) +
+      button(verifyUrl, "Confirm and receive alerts") +
+      paragraph(
+        `<br>This link expires in 7 days. If you don't recognise this, ignore the email ` +
+        `and you won't receive anything.`,
+      ),
+  });
+  const text =
+    `${ownerEmail} added this address to receive SupplyPulse supplier risk alerts.\n\n` +
+    `Confirm: ${verifyUrl}\n\n` +
+    `This link expires in 7 days. If you don't recognise this, ignore the email.`;
+  return { subject, html, text };
+}
+
+// ─── Welcome ─────────────────────────────────────────────────────────────────
+
+function welcomeEmail() {
+  const base = appUrl();
+  const subject = "Welcome to SupplyPulse";
+  const html = renderLayout({
+    title: "Welcome to SupplyPulse",
+    preheader: "Add your first supplier to start monitoring risk.",
+    bodyHtml:
+      paragraph(
+        "Your account is ready. SupplyPulse watches news and web signals for each of " +
+        "your suppliers and turns them into a 0–100 health score.",
+      ) +
+      paragraph(
+        "<strong>Get started in two steps:</strong><br>" +
+        "1. Add a supplier you depend on.<br>" +
+        "2. Run a scan. Alerts reach you when a score drops below your threshold.",
+      ) +
+      button(`${base}/suppliers/new`, "Add your first supplier"),
+  });
+  const text =
+    "Your SupplyPulse account is ready.\n\n" +
+    "1. Add a supplier you depend on.\n" +
+    "2. Run a scan. Alerts reach you when a score drops below your threshold.\n\n" +
+    `Add your first supplier: ${base}/suppliers/new`;
+  return { subject, html, text };
+}
+
+// ─── Plan changed ────────────────────────────────────────────────────────────
+
+/**
+ * @param {{ fromTier: string, toTier: string, supplierCount: number,
+ *           newLimit: number, canceled?: boolean }} p
+ */
+function planChangedEmail({ fromTier, toTier, supplierCount, newLimit, canceled = false }) {
+  const base = appUrl();
+  const direction = planChangeDirection(fromTier, toTier);
+  const to = planName(toTier);
+  const from = planName(fromTier);
+
+  const subject = canceled
+    ? "Your SupplyPulse subscription has ended"
+    : direction === "upgrade"
+      ? `You're now on SupplyPulse ${to}`
+      : `Your SupplyPulse plan changed to ${to}`;
+
+  const overLimit = Number.isFinite(newLimit) && supplierCount > newLimit;
+
+  let body = paragraph(
+    canceled
+      ? `Your ${esc(from)} subscription has ended and your account is now on the <strong>${esc(to)}</strong> plan.`
+      : `Your plan changed from <strong>${esc(from)}</strong> to <strong>${esc(to)}</strong>.`,
+  );
+  body += paragraph(`Your plan allows ${esc(formatLimit(newLimit))} suppliers.`);
+  if (overLimit) {
+    body += paragraph(
+      `You're watching <strong>${supplierCount}</strong> suppliers, which is over the new limit. ` +
+      `Existing suppliers stay, but you can't add new ones until you're under ${newLimit}.`,
+    );
+  }
+  body += direction === "upgrade"
+    ? button(`${base}/dashboard`, "Go to your dashboard")
+    : button(`${base}/profile`, "Manage your plan");
+
+  const text =
+    (canceled
+      ? `Your ${from} subscription has ended. Your account is now on the ${to} plan.`
+      : `Your plan changed from ${from} to ${to}.`) +
+    `\nYour plan allows ${formatLimit(newLimit)} suppliers.` +
+    (overLimit
+      ? `\nYou're watching ${supplierCount} suppliers, over the new limit. You can't add new ones until you're under ${newLimit}.`
+      : "") +
+    `\n\nManage your plan: ${base}/profile`;
+
+  return {
+    subject,
+    html: renderLayout({ title: subject, preheader: `Plan: ${to}`, bodyHtml: body }),
+    text,
+  };
+}
+
+// ─── Account deleted ─────────────────────────────────────────────────────────
+
+/**
+ * @param {{ subscriptionCanceled: boolean }} p
+ */
+function accountDeletedEmail({ subscriptionCanceled }) {
+  const subject = "Your SupplyPulse account was deleted";
+  const lines = [
+    "Your SupplyPulse account and all its suppliers, scores and alert settings have been permanently deleted.",
+    subscriptionCanceled
+      ? "Your paid subscription was canceled, so you won't be charged again."
+      : null,
+    "If you didn't request this, reply to this email right away.",
+  ].filter(Boolean);
+
+  return {
+    subject,
+    html: renderLayout({
+      title: "Your account was deleted",
+      bodyHtml: lines.map((l) => paragraph(esc(l))).join(""),
+    }),
+    text: lines.join("\n\n"),
+  };
+}
+
+module.exports = {
+  PLAN_NAMES,
+  planName,
+  planChangeDirection,
+  recipientVerifyEmail,
+  welcomeEmail,
+  planChangedEmail,
+  accountDeletedEmail,
+};

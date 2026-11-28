@@ -5,12 +5,9 @@
  *   buildAlertEmail(supplier, scoreResult, signals) → HTML string
  *   buildSlackPayload(supplier, scoreResult, signals) → Slack Block Kit object
  */
+const { appUrl, esc } = require("./email-layout");
 
 // ─── Shared helpers ───────────────────────────────────────────────────────────
-
-function appUrl() {
-  return (process.env.NEXT_PUBLIC_APP_URL ?? "https://supplypulse.app").replace(/\/$/, "");
-}
 
 function scoreLabel(score) {
   if (score >= 70) return "Healthy";
@@ -63,17 +60,6 @@ function signalTypeIcon(type) {
     leadership:    "👥",
   }[type] ?? "🔍";
 }
-
-/** Escape HTML entities to prevent injection in template strings. */
-function esc(str) {
-  if (str == null) return "";
-  return String(str)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
 /** Pick the top 3 signals sorted by severity then confidence. */
 function topSignals(signals) {
   const ORDER = { critical: 0, high: 1, medium: 2, low: 3 };

@@ -1,24 +1,5 @@
-/**
- * sendAlert — fires notifications when a supplier's risk profile deteriorates.
- *
- * Fires when EITHER condition holds:
- *   • score < supplier.alert_threshold           (crossed the line)
- *   • score dropped >= 10 points vs last scan    (sharp fall, even if healthy)
- *
- * The second rule is what the alerts page has always promised users; a fall
- * from 95 to 80 is worth knowing about well above any threshold.
- *
- * Recipients resolve per-user from `alert_recipients` — rows for this specific
- * supplier plus the owner's account-wide rows. ALERT_TO_EMAIL survives only as
- * a local-dev fallback when the table yields nothing.
- *
- * Guards against duplicates via a unique index on (supplier_id, score_id).
- *
- * Returns: { alerted: boolean, channels: string[] }
- */
-
 const { createClient } = require("@supabase/supabase-js");
-const { Resend }       = require("resend");
+const { sendEmail } = require("../../email");
 const { buildAlertEmail, buildSlackPayload } = require("../../email-template");
 
 const DROP_THRESHOLD = 10;
@@ -53,8 +34,8 @@ async function fetchPreviousScore(supabase, supplierId, currentScoreId) {
 }
 
 /**
- * Enabled recipients for this supplier: rows targeting it directly, plus the
- * owner's account-wide rows (supplier_id IS NULL).
+ * Enabled, verified recipients for this supplier: rows targeting it directly,
+ * plus the owner's account-wide rows (supplier_id IS NULL).
  * @returns {Promise<{ emails:string[], slackUrls:string[] }>}
  */
 async function resolveRecipients(supabase, supplier) {
@@ -63,6 +44,7 @@ async function resolveRecipients(supabase, supplier) {
     .select("channel, destination")
     .eq("user_id", supplier.user_id)
     .eq("enabled", true)
+    .not("verified_at", "is", null)
     .or(`supplier_id.eq.${supplier.id},supplier_id.is.null`);
 
   if (error) {
@@ -70,24 +52,26 @@ async function resolveRecipients(supabase, supplier) {
     return { emails: [], slackUrls: [] };
   }
 
-  const emails    = new Set();
+  const emails    = new Map(); // lowercased → original, dedupes case variants
   const slackUrls = new Set();
 
   for (const row of data ?? []) {
-    if (row.channel === "email" && row.destination) emails.add(row.destination);
+    if (row.channel === "email" && row.destination) {
+      emails.set(row.destination.toLowerCase(), row.destination);
+    }
     if (row.channel === "slack" && row.destination) slackUrls.add(row.destination);
   }
 
   // Per-supplier webhook on the supplier row is additive, not exclusive.
   if (supplier.slack_webhook) slackUrls.add(supplier.slack_webhook);
 
-  // Dev-only safety net so a misconfigured local env still shows something.
-  if (emails.size === 0 && process.env.ALERT_TO_EMAIL) {
-    console.warn("[sendAlert] No alert_recipients rows — falling back to ALERT_TO_EMAIL");
-    emails.add(process.env.ALERT_TO_EMAIL);
+  // Local-dev safety net only — never in deployed contexts.
+  if (emails.size === 0 && process.env.NETLIFY_DEV === "true" && process.env.ALERT_TO_EMAIL) {
+    console.warn("[sendAlert] No verified email recipients — falling back to ALERT_TO_EMAIL (dev)");
+    emails.set(process.env.ALERT_TO_EMAIL.toLowerCase(), process.env.ALERT_TO_EMAIL);
   }
 
-  return { emails: [...emails], slackUrls: [...slackUrls] };
+  return { emails: [...emails.values()], slackUrls: [...slackUrls] };
 }
 
 // ─── Public ───────────────────────────────────────────────────────────────────
@@ -140,7 +124,7 @@ async function sendAlert(supplier, scoreResult, scoreId, signals = []) {
   const { emails, slackUrls } = await resolveRecipients(supabase, supplier);
 
   if (emails.length === 0 && slackUrls.length === 0) {
-    console.warn(`[sendAlert] No recipients configured for supplier ${supplier.id}`);
+    console.warn(`[sendAlert] No verified recipients configured for supplier ${supplier.id}`);
     return { alerted: false, channels: [] };
   }
 
@@ -148,28 +132,32 @@ async function sendAlert(supplier, scoreResult, scoreId, signals = []) {
   const resultWithId = { ...scoreResult, scoreId, prevScore };
   const channels = [];
 
-  // ── Email via Resend ───────────────────────────────────────────────────────
-  if (process.env.RESEND_API_KEY && emails.length > 0) {
-    const resend = new Resend(process.env.RESEND_API_KEY);
-    const html   = buildAlertEmail(supplier, resultWithId, signals);
-    const from   = process.env.ALERT_FROM_EMAIL ?? "SupplyPulse <alerts@supplypulse.app>";
+  // ── Email ──────────────────────────────────────────────────────────────────
+  if (emails.length > 0) {
+    const html    = buildAlertEmail(supplier, resultWithId, signals);
     const subject = `⚠️ SupplyPulse Alert: ${supplier.name} scored ${score}/100`;
+    const from    = process.env.ALERT_FROM_EMAIL || undefined; // undefined → EMAIL_FROM
 
     // One send per recipient — never put customers in a shared To: header.
-    const sends = await Promise.allSettled(
-      emails.map((to) => resend.emails.send({ from, to: [to], subject, html })),
-    );
-
-    const delivered = sends.filter((r) => r.status === "fulfilled").length;
-    sends.forEach((r, i) => {
-      if (r.status === "rejected") {
-        console.error(`[sendAlert] Resend error for ${emails[i]} (non-fatal):`, r.reason?.message);
-      }
-    });
+    // Sequential to stay under Resend's per-second rate limit.
+    let delivered = 0;
+    for (const to of emails) {
+      const res = await sendEmail({
+        to,
+        subject,
+        html,
+        from,
+        kind: "alert",
+        userId: supplier.user_id,
+        dedupeKey: `alert:${scoreId}:${to.toLowerCase()}`,
+      });
+      // "duplicate" = an earlier attempt for this score already delivered it.
+      if (res.status === "sent" || res.status === "duplicate") delivered++;
+    }
 
     if (delivered > 0) {
       channels.push("email");
-      console.log(`[sendAlert] Email sent to ${delivered}/${emails.length} recipients`);
+      console.log(`[sendAlert] Email delivered to ${delivered}/${emails.length} recipients`);
     }
   }
 

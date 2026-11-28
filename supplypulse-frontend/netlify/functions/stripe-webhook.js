@@ -2,6 +2,12 @@ const { stripe } = require("./lib/stripe-client");
 const { tierFromSubscription } = require("./stripe-tiers");
 const { createClient } = require("@supabase/supabase-js");
 const { captureError } = require("./lib/sentry");
+const { sendEmail } = require("./lib/email");
+const { planChangedEmail, planChangeDirection } = require("./lib/email-templates");
+const { effectiveTier, TIER_LIMITS } = require("./suppliers");
+
+// Set on subscriptions canceled by delete-account.js — no plan email for those.
+const ACCOUNT_DELETED_COMMENT = "account_deleted";
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -18,13 +24,72 @@ async function syncUserProfileTier(userId, tier) {
   await supabase.from("user_profiles").update({ tier }).eq("id", userId);
 }
 
+/** @returns {Promise<boolean>} false when the user no longer exists. */
 async function upsertUserSubscription(userId, fields) {
   const { error } = await supabase
     .from("user_subscriptions")
     .upsert({ user_id: userId, ...fields }, { onConflict: "user_id" });
 
+  if (error?.code === "23503") {
+    // FK violation: the auth user was deleted. Ack the event so Stripe stops retrying.
+    console.warn(`[stripe-webhook] user ${userId} no longer exists — skipping`);
+    return false;
+  }
   if (error) throw error;
   if (fields.tier) await syncUserProfileTier(userId, fields.tier);
+  return true;
+}
+
+/** Tier the user actually has right now (non-active subscriptions count as starter). */
+async function currentEffectiveTier(userId) {
+  const { data } = await supabase
+    .from("user_subscriptions")
+    .select("tier, status")
+    .eq("user_id", userId)
+    .maybeSingle();
+  return effectiveTier(data);
+}
+
+/**
+ * Email the user when their effective tier changed. Never throws — a failed
+ * email must not make Stripe retry the webhook.
+ */
+async function notifyPlanChange({ userId, fromTier, toTier, canceled = false }) {
+  try {
+    if (!planChangeDirection(fromTier, toTier)) return;
+
+    const { data: userData, error: userErr } = await supabase.auth.admin.getUserById(userId);
+    const email = userData?.user?.email;
+    if (userErr || !email) return;
+
+    const { count } = await supabase
+      .from("suppliers")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", userId);
+
+    const { subject, html, text } = planChangedEmail({
+      fromTier,
+      toTier,
+      supplierCount: count ?? 0,
+      newLimit: TIER_LIMITS[toTier] ?? TIER_LIMITS.starter,
+      canceled,
+    });
+
+    const day = new Date().toISOString().slice(0, 10);
+    await sendEmail({
+      to: email,
+      subject,
+      html,
+      text,
+      kind: "plan_changed",
+      userId,
+      // checkout.session.completed and subscription.updated often both fire
+      // for one upgrade — this key sends the email once.
+      dedupeKey: `plan:${userId}:${fromTier}>${toTier}:${day}`,
+    });
+  } catch (err) {
+    captureError(err, { fn: "stripe-webhook", step: "notifyPlanChange", userId });
+  }
 }
 
 async function userIdFromCustomer(customerId) {
@@ -64,8 +129,9 @@ async function handleCheckoutCompleted(session) {
   }
 
   const tier = (subscription && tierFromSubscription(subscription)) || "pro";
+  const fromTier = await currentEffectiveTier(userId);
 
-  await upsertUserSubscription(userId, {
+  const saved = await upsertUserSubscription(userId, {
     tier,
     status: "active",
     stripe_customer_id:
@@ -73,6 +139,10 @@ async function handleCheckoutCompleted(session) {
     stripe_subscription_id: subscriptionId ?? null,
     current_period_end: periodEndIso(subscription),
   });
+
+  if (saved) {
+    await notifyPlanChange({ userId, fromTier, toTier: effectiveTier({ tier, status: "active" }) });
+  }
 }
 
 async function handleSubscriptionUpdated(subscription) {
@@ -87,17 +157,31 @@ async function handleSubscriptionUpdated(subscription) {
     typeof subscription.customer === "string"
       ? subscription.customer
       : subscription.customer?.id;
+  const fromTier = await currentEffectiveTier(userId);
 
-  await upsertUserSubscription(userId, {
+  const saved = await upsertUserSubscription(userId, {
     tier,
     status: subscription.status,
     stripe_customer_id: customerId,
     stripe_subscription_id: subscription.id,
     current_period_end: periodEndIso(subscription),
   });
+
+  if (saved) {
+    await notifyPlanChange({
+      userId,
+      fromTier,
+      toTier: effectiveTier({ tier, status: subscription.status }),
+    });
+  }
 }
 
 async function handleSubscriptionDeleted(subscription) {
+  if (subscription.cancellation_details?.comment === ACCOUNT_DELETED_COMMENT) {
+    // delete-account.js canceled this and is removing the user; nothing to update.
+    return;
+  }
+
   const userId = await resolveUserIdFromSubscription(subscription);
   if (!userId) {
     console.warn("[stripe-webhook] customer.subscription.deleted: unknown user");
@@ -108,14 +192,19 @@ async function handleSubscriptionDeleted(subscription) {
     typeof subscription.customer === "string"
       ? subscription.customer
       : subscription.customer?.id;
+  const fromTier = await currentEffectiveTier(userId);
 
-  await upsertUserSubscription(userId, {
+  const saved = await upsertUserSubscription(userId, {
     tier: "starter",
     status: "canceled",
     stripe_customer_id: customerId,
     stripe_subscription_id: null,
     current_period_end: null,
   });
+
+  if (saved) {
+    await notifyPlanChange({ userId, fromTier, toTier: "starter", canceled: true });
+  }
 }
 
 exports.handler = async (event) => {

@@ -3,6 +3,7 @@ import type { NextRequest } from "next/server";
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { safeNextPath } from "@/lib/safe-redirect";
+import { triggerWelcomeEmail } from "@/lib/welcome";
 
 const ALLOWED_TYPES = new Set<EmailOtpType>([
   "email",
@@ -34,6 +35,10 @@ export async function GET(request: NextRequest) {
         // With secure email change, the first link returns no session:
         // the other address still has to confirm.
         redirect(`/profile?email_change=${data.session ? "done" : "pending"}`);
+      }
+      if (type === "email" || type === "signup") {
+        // send-welcome dedupes, so a re-clicked link never sends twice.
+        await triggerWelcomeEmail(data.session?.access_token, request.nextUrl.origin);
       }
       redirect(next);
     }
