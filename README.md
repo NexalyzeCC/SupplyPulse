@@ -57,6 +57,9 @@ Create **`supplypulse-frontend/.env.local`** (never commit real secrets).
 | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon (public) key. Alias: `NEXT_APP_SUPABASE_ANON_KEY` |
 | `NEXT_PUBLIC_SITE_URL` | Public site origin with protocol (e.g. `https://your-site.netlify.app`). Used for auth email redirects |
 | `NEXT_PUBLIC_API_URL` | Optional. If unset, browser calls **`/.netlify/functions/*`** on the same origin. Set this when the API lives on another host/path (must expose `/api/*` as routed in production) |
+| `EMAIL_FROM` | Default sender for app emails (welcome, verification, digest, billing) |
+| `EMAIL_TOKEN_SECRET` | ≥32-char secret that signs unsubscribe/verification links |
+| `EMAIL_DAILY_BUDGET` | Daily send cap (default 100 = Resend free tier); digests pause near it |
 
 **Required for Netlify Functions** (local: `.env` in repo root **or** `netlify dev`/`netlify env`; production: Netlify UI)
 
@@ -91,7 +94,7 @@ Create **`supplypulse-frontend/.env.local`** (never commit real secrets).
 | `RESEND_API_KEY` | Sends email alerts when set with `ALERT_TO_EMAIL` |
 | `ALERT_FROM_EMAIL` / `ALERT_TO_EMAIL` | Resend sender and destination |
 
-Optional `NEXT_PUBLIC_APP_URL` appears in server-side email helpers for links — prefer aligning with production URL.
+Email links use `APP_URL`, then Netlify's `URL`, then `NEXT_PUBLIC_SITE_URL` (see `netlify/functions/lib/email-layout.js`).
 
 ---
 
