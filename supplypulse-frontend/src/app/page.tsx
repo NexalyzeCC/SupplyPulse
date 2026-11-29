@@ -89,141 +89,134 @@ export default async function LandingPage() {
         </div>
       </header>
 
-      {/* ── Hero & Features Unified Section with Continuous Wave Background ── */}
-      <div className="relative w-full overflow-hidden bg-slate-950">
-        {/* Animated Gradient Waves Background extending down behind features */}
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[1250px] sm:h-[1380px] lg:h-[1480px]"
-          style={{
-            maskImage:
-              "linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 42%, rgba(0,0,0,0.65) 65%, rgba(0,0,0,0.2) 85%, transparent 100%)",
-            WebkitMaskImage:
-              "linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 42%, rgba(0,0,0,0.65) 65%, rgba(0,0,0,0.2) 85%, transparent 100%)",
-          }}
-        >
-          <div className="pointer-events-auto h-full w-full">
-            <GradientWaves
-              horizonColor="#1d4ed8"
-              waveColor="#38bdf8"
-              crestColor="#ffffff"
-              speed={0.4}
-              amplitude={2.5}
-              relief={1}
-              lightAngle={120}
-              mouseInteraction
-              swellOnClick
-              lightMode={false}
-              waveScale={0.6}
-              waveRatio={0.9}
-              swell={35}
-              turbulence={20}
-              tilt={64}
-              zoom={1}
-              height={5.5}
-              fogDepth={15}
-              sheen={0.3}
-              brightness={1.1}
-              opacity={1}
-              grain={0.15}
-              quality="medium"
-              intro
-              parallaxStrength={0.5}
-              mouseStrength={0.6}
-              paused={false}
-            />
-          </div>
+      {/* ── Hero ── */}
+      <section className="relative flex min-h-[640px] flex-col items-center justify-center overflow-hidden bg-slate-950 px-6 pb-20 pt-32 text-center sm:pb-24 sm:pt-36 lg:min-h-[720px] lg:pt-40">
+        {/* Animated Gradient Waves Background */}
+        <div className="absolute inset-0 z-0">
+          <GradientWaves
+            horizonColor="#1d4ed8"
+            waveColor="#38bdf8"
+            crestColor="#ffffff"
+            speed={0.4}
+            amplitude={2.5}
+            relief={1}
+            lightAngle={120}
+            mouseInteraction
+            swellOnClick
+            lightMode={false}
+            waveScale={0.6}
+            waveRatio={0.9}
+            swell={35}
+            turbulence={20}
+            tilt={64}
+            zoom={1}
+            height={5.5}
+            fogDepth={15}
+            sheen={0.3}
+            brightness={1.1}
+            opacity={1}
+            grain={0.15}
+            quality="medium"
+            intro
+            parallaxStrength={0.5}
+            mouseStrength={0.6}
+            paused={false}
+          />
         </div>
 
-        {/* Ambient atmospheric glow bridging the hero into the features */}
+        {/* Smooth bottom feather fade into next section */}
         <div
           aria-hidden
-          className="pointer-events-none absolute left-1/2 top-[520px] -translate-x-1/2 h-[500px] w-[900px] rounded-full bg-blue-600/15 blur-[140px] z-0"
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-[1] h-36 bg-gradient-to-t from-slate-950 via-slate-950/80 to-transparent"
         />
 
-        {/* ── Hero ── */}
-        <section className="relative z-10 flex min-h-[620px] flex-col items-center justify-center px-6 pb-16 pt-32 text-center sm:pb-20 sm:pt-36 lg:min-h-[680px] lg:pt-40">
-          <div className="relative mx-auto max-w-3xl">
-            <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-blue-400/30 bg-slate-900/70 px-4 py-1.5 text-xs sm:text-sm font-medium text-blue-300 backdrop-blur-md shadow-lg shadow-blue-950/50">
-              <Zap className="h-3.5 w-3.5 text-blue-400" />
-              AI-powered supply chain risk intelligence
-            </div>
+        <div className="relative z-10 mx-auto max-w-3xl">
+          <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-blue-400/30 bg-slate-900/70 px-4 py-1.5 text-xs sm:text-sm font-medium text-blue-300 backdrop-blur-md shadow-lg shadow-blue-950/50">
+            <Zap className="h-3.5 w-3.5 text-blue-400" />
+            AI-powered supply chain risk intelligence
+          </div>
 
-            <h1 className="text-4xl font-extrabold leading-tight tracking-tight text-white drop-shadow-md sm:text-5xl lg:text-6xl">
-              Monitor supplier risk{" "}
-              <span className="text-sky-300">
-                before it becomes a crisis
-              </span>
-            </h1>
+          <h1 className="text-4xl font-extrabold leading-tight tracking-tight text-white drop-shadow-md sm:text-5xl lg:text-6xl">
+            Monitor supplier risk{" "}
+            <span className="text-sky-300">
+              before it becomes a crisis
+            </span>
+          </h1>
 
-            <p className="mx-auto mt-6 max-w-xl text-base sm:text-lg leading-relaxed text-slate-200 drop-shadow">
-              Add a supplier. The AI agent scans news, legal filings, and
-              financial signals and returns a 0–100 health score with an action
-              plan — in under 60 seconds.
-            </p>
+          <p className="mx-auto mt-6 max-w-xl text-base sm:text-lg leading-relaxed text-slate-200 drop-shadow">
+            Add a supplier. The AI agent scans news, legal filings, and
+            financial signals and returns a 0–100 health score with an action
+            plan — in under 60 seconds.
+          </p>
 
-            <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
-              <Link
-                href="/signup"
-                className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-7 py-3.5 text-sm font-semibold text-white shadow-xl shadow-blue-600/35 transition-all hover:bg-blue-500 hover:scale-[1.02]"
-              >
-                Get started free
-                <ArrowRight className="h-4 w-4" />
-              </Link>
-              <Link
-                href="/login"
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900/70 px-7 py-3.5 text-sm font-semibold text-slate-200 backdrop-blur-sm transition-all hover:border-slate-500 hover:text-white hover:scale-[1.02]"
-              >
-                Sign in
-              </Link>
-            </div>
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
+            <Link
+              href="/signup"
+              className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-7 py-3.5 text-sm font-semibold text-white shadow-xl shadow-blue-600/35 transition-all hover:bg-blue-500 hover:scale-[1.02]"
+            >
+              Get started free
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+            <Link
+              href="/login"
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900/70 px-7 py-3.5 text-sm font-semibold text-slate-200 backdrop-blur-sm transition-all hover:border-slate-500 hover:text-white hover:scale-[1.02]"
+            >
+              Sign in
+            </Link>
+          </div>
 
-            <p className="mt-5 text-xs sm:text-sm font-medium text-slate-400 drop-shadow">
-              Free tier · 3 suppliers · No credit card required
+          <p className="mt-5 text-xs sm:text-sm font-medium text-slate-400 drop-shadow">
+            Free tier · 3 suppliers · No credit card required
+          </p>
+        </div>
+      </section>
+
+      {/* ── Smooth Section Divider ── */}
+      <div className="relative z-20 w-full overflow-hidden bg-slate-950">
+        {/* Soft radial ambient glow */}
+        <div className="pointer-events-none absolute left-1/2 -top-12 h-24 w-3/4 max-w-4xl -translate-x-1/2 bg-blue-500/20 blur-3xl" />
+        {/* Sleek tapered border line */}
+        <div className="mx-auto h-px w-full max-w-6xl bg-gradient-to-r from-transparent via-blue-500/50 via-sky-400/30 to-transparent" />
+      </div>
+
+      {/* ── Feature highlights ── */}
+      <section className="relative bg-slate-950 px-6 py-24">
+        <div className="mx-auto max-w-5xl">
+          <div className="mb-14 text-center">
+            <h2 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
+              Everything you need to stay ahead of supply risk
+            </h2>
+            <p className="mt-3 text-slate-400">
+              Built on a transparent AI agent loop — no black boxes.
             </p>
           </div>
-        </section>
 
-        {/* ── Feature highlights ── */}
-        <section className="relative z-10 px-6 pb-24 pt-6 sm:pt-10 text-slate-100">
-          <div className="relative mx-auto max-w-5xl">
-            <div className="mb-14 text-center">
-              <h2 className="text-2xl font-bold tracking-tight text-white sm:text-3xl lg:text-4xl">
-                Everything you need to stay ahead of supply risk
-              </h2>
-              <p className="mt-3 text-base text-slate-300">
-                Built on a transparent AI agent loop — no black boxes.
-              </p>
-            </div>
-
-            <div className="grid gap-6 sm:grid-cols-3">
-              {FEATURES.map(({ icon: Icon, title, body, iconCls, bgCls }) => (
+          <div className="grid gap-6 sm:grid-cols-3">
+            {FEATURES.map(({ icon: Icon, title, body, iconCls, bgCls }) => (
+              <div
+                key={title}
+                className="rounded-2xl border border-slate-800/80 bg-slate-900/50 p-6 backdrop-blur-sm transition-all duration-300 hover:-translate-y-1 hover:border-slate-700 hover:bg-slate-900/80 hover:shadow-xl hover:shadow-blue-950/20"
+              >
                 <div
-                  key={title}
-                  className="group relative rounded-2xl border border-slate-800/80 bg-slate-950/60 p-6 backdrop-blur-md transition-all duration-300 hover:border-blue-500/50 hover:bg-slate-900/80 hover:shadow-xl hover:shadow-blue-950/30"
+                  className={`mb-4 flex h-10 w-10 items-center justify-center rounded-xl ${bgCls}`}
                 >
-                  <div
-                    className={`mb-4 flex h-10 w-10 items-center justify-center rounded-xl ${bgCls}`}
-                  >
-                    <Icon className={`h-5 w-5 ${iconCls}`} />
-                  </div>
-                  <h3 className="mb-2 text-base font-semibold text-white">
-                    {title}
-                  </h3>
-                  <p className="text-sm leading-relaxed text-slate-300">
-                    {body}
-                  </p>
+                  <Icon className={`h-5 w-5 ${iconCls}`} />
                 </div>
-              ))}
-            </div>
+                <h3 className="mb-2 text-base font-semibold text-white">
+                  {title}
+                </h3>
+                <p className="text-sm leading-7 text-slate-400">
+                  {body}
+                </p>
+              </div>
+            ))}
           </div>
-        </section>
+        </div>
+      </section>
 
-        {/* Soft bottom fade at the base of the feature highlights section */}
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-x-0 bottom-0 z-[1] h-48 sm:h-64 bg-gradient-to-t from-slate-950 via-slate-950/80 to-transparent"
-        />
+      {/* ── Smooth Divider before CTA ── */}
+      <div className="relative z-20 w-full overflow-hidden bg-slate-950">
+        <div className="mx-auto h-px w-full max-w-5xl bg-gradient-to-r from-transparent via-slate-800 to-transparent" />
       </div>
 
       {/* ── CTA banner ── */}
