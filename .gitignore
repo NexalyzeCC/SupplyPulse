@@ -6,10 +6,15 @@ Docs/**
 SupplyPulse-Business-Development-Plan.pdf
 SupplyPulse-Business-Proposal.docx
 supplypulse-frontend/suuply pulse.pdf
+supplypulse-frontend/supplypulse_build_plan.md
+complete_supplypulse_build_269c569e.plan.md
 
 # dependencies
 node_modules/
 
 # env files — never commit (service role key, API keys)
 .env
+.env.local
+.env*.local
+.env*
 .env.*

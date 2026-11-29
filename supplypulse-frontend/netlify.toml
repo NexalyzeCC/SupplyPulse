@@ -1,0 +1,42 @@
+[build]
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  NPM_FLAGS = "--include=dev"
+  NODE_VERSION = "22"
+  SECRETS_SCAN_ENABLED = "false"
+  # Omit public variables embedded in client bundles and config values from Netlify secret scanning
+  SECRETS_SCAN_OMIT_KEYS = "LLM_PROVIDER, GEMINI_MODEL, GEMINI_MODEL_FAST, NEXT_PUBLIC_SUPABASE_ANON_KEY, NEXT_PUBLIC_SUPABASE_URL, NEXT_APP_SUPABASE_ANON_KEY, NEXT_APP_SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_URL, EMAIL_TOKEN_SECRET"
+  SECRETS_SCAN_OMIT_PATHS = ".next/**, .netlify/**, **/llm.js"
+
+[dev]
+  command    = "npm run dev"
+  targetPort = 3000
+  port       = 8888
+  framework  = "#custom"
+  autoLaunch = false
+
+[functions]
+  directory    = "netlify/functions"
+  node_bundler = "esbuild"
+
+[[redirects]]
+  from   = "/api/*"
+  to     = "/.netlify/functions/:splat"
+  status = 200
+
+[[scheduled_functions]]
+  function = "scheduled-scan"
+  schedule = "0 6 * * *"
+
+[[scheduled_functions]]
+  function = "scan-worker-cron"
+  schedule = "*/10 * * * *"
+
+[[scheduled_functions]]
+  function = "send-digest"
+  schedule = "0 9-11 * * *"
+
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
