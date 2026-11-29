@@ -8,6 +8,7 @@ import {
   BarChart3,
   ArrowRight,
   CheckCircle2,
+  ChevronDown,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import GradientWaves from "@/components/ui/GradientWaves";
@@ -89,9 +90,9 @@ export default async function LandingPage() {
         </div>
       </header>
 
-      {/* ── Hero ── */}
-      <section className="relative flex min-h-[640px] flex-col items-center justify-center overflow-hidden bg-slate-950 px-6 pb-20 pt-32 text-center sm:pb-24 sm:pt-36 lg:min-h-[720px] lg:pt-40">
-        {/* Animated Gradient Waves Background */}
+      {/* ── Hero (Full Initial Screen) ── */}
+      <section className="relative flex min-h-screen min-h-[100dvh] w-full flex-col items-center justify-center overflow-hidden bg-slate-950 px-6 pt-24 pb-16 text-center sm:pt-28 sm:pb-20">
+        {/* Animated Gradient Waves Background covering the full initial viewport */}
         <div className="absolute inset-0 z-0">
           <GradientWaves
             horizonColor="#1d4ed8"
@@ -124,10 +125,10 @@ export default async function LandingPage() {
           />
         </div>
 
-        {/* Smooth bottom feather fade into next section */}
+        {/* Soft bottom feather fade at the base of the initial screen */}
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-x-0 bottom-0 z-[1] h-36 bg-gradient-to-t from-slate-950 via-slate-950/80 to-transparent"
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-[1] h-28 bg-gradient-to-t from-slate-950 via-slate-950/50 to-transparent"
         />
 
         <div className="relative z-10 mx-auto max-w-3xl">
@@ -168,6 +169,11 @@ export default async function LandingPage() {
           <p className="mt-5 text-xs sm:text-sm font-medium text-slate-400 drop-shadow">
             Free tier · 3 suppliers · No credit card required
           </p>
+        </div>
+
+        {/* Subtle scroll down indicator */}
+        <div className="pointer-events-none absolute bottom-5 left-1/2 z-10 -translate-x-1/2 flex flex-col items-center gap-1 opacity-70">
+          <ChevronDown className="h-5 w-5 text-slate-400 animate-bounce" />
         </div>
       </section>
 
