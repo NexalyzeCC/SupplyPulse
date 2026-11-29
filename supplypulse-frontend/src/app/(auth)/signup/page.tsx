@@ -14,6 +14,7 @@ export default function SignupPage() {
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
+  const [alreadyRegistered, setAlreadyRegistered] = useState(false);
   const [loading, setLoading] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -32,7 +33,7 @@ export default function SignupPage() {
     setLoading(true);
     const supabase = createClient();
     const siteOrigin = getPublicSiteOrigin() || window.location.origin;
-    const { error } = await supabase.auth.signUp({
+    const { data, error } = await supabase.auth.signUp({
       email: email.trim(),
       password,
       options: {
@@ -47,9 +48,55 @@ export default function SignupPage() {
       return;
     }
 
-    // Supabase returns success even for an already-registered email (to
-    // prevent account enumeration), so the same screen is always shown.
+    // For an email that is already registered and confirmed, Supabase returns
+    // success with an obfuscated user whose `identities` array is empty and
+    // sends no email. Tell the user instead of showing "check your email".
+    // (Unconfirmed accounts come back with identities and get a fresh link.)
+    if (data.user && data.user.identities?.length === 0) {
+      setAlreadyRegistered(true);
+      setLoading(false);
+      return;
+    }
+
     setSubmitted(true);
+  }
+
+  if (alreadyRegistered) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 dark:bg-slate-950">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-lg dark:border-slate-800 dark:bg-slate-900 dark:shadow-black/40">
+          <div className="mb-4 text-4xl">👋</div>
+          <h1 className="mb-2 text-xl font-bold text-slate-900 dark:text-slate-100">
+            You already have an account
+          </h1>
+          <p className="text-sm text-slate-600 dark:text-slate-400">
+            <span className="font-medium">{email.trim()}</span> is already
+            registered. Sign in, or reset your password if you&apos;ve forgotten it.
+          </p>
+          <div className="mt-6 flex flex-col gap-3">
+            <Link
+              href="/login"
+              className="w-full rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700"
+            >
+              Sign in
+            </Link>
+            <Link
+              href="/forgot-password"
+              className="text-sm text-blue-600 hover:underline dark:text-blue-400"
+            >
+              Forgot password?
+            </Link>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAlreadyRegistered(false)}
+            className="mt-4 text-xs text-slate-500 hover:underline dark:text-slate-400"
+          >
+            Use a different email
+          </button>
+        </div>
+      </div>
+    );
   }
 
   if (submitted) {
