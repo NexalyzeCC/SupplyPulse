@@ -2,16 +2,21 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { Eye, EyeOff } from "lucide-react";
 import { AUTH_TEXT_INPUT_CLASS } from "@/lib/auth-field-classes";
 import { authErrorMessage } from "@/lib/auth-errors";
+import { validatePasswordStrength } from "@/lib/password";
 import { getPublicSiteOrigin } from "@/lib/site-origin";
 import { createClient } from "@/lib/supabase/client";
+import PasswordStrengthMeter from "@/components/auth/PasswordStrengthMeter";
 import ResendConfirmationButton from "@/components/auth/ResendConfirmationButton";
 
 export default function SignupPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [alreadyRegistered, setAlreadyRegistered] = useState(false);
@@ -21,12 +26,14 @@ export default function SignupPage() {
     e.preventDefault();
     setError(null);
 
-    if (password !== confirm) {
-      setError("Passwords do not match.");
+    const validation = validatePasswordStrength(password);
+    if (!validation.isValid) {
+      setError(validation.errorMessage);
       return;
     }
-    if (password.length < 8) {
-      setError("Password must be at least 8 characters.");
+
+    if (password !== confirm) {
+      setError("Passwords do not match.");
       return;
     }
 
@@ -151,31 +158,54 @@ export default function SignupPage() {
             <label htmlFor="password" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
               Password
             </label>
-            <input
-              id="password"
-              type="password"
-              required
-              minLength={8}
-              autoComplete="new-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className={AUTH_TEXT_INPUT_CLASS}
-            />
+            <div className="relative mt-1">
+              <input
+                id="password"
+                type={showPassword ? "text" : "password"}
+                required
+                minLength={8}
+                autoComplete="new-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className={`${AUTH_TEXT_INPUT_CLASS} mt-0 pr-10`}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 transition-colors hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300"
+                aria-label={showPassword ? "Hide password" : "Show password"}
+                title={showPassword ? "Hide password" : "Show password"}
+              >
+                {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+            <PasswordStrengthMeter password={password} />
           </div>
 
           <div>
             <label htmlFor="confirm" className="block text-sm font-medium text-slate-700 dark:text-slate-300">
               Confirm password
             </label>
-            <input
-              id="confirm"
-              type="password"
-              required
-              autoComplete="new-password"
-              value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
-              className={AUTH_TEXT_INPUT_CLASS}
-            />
+            <div className="relative mt-1">
+              <input
+                id="confirm"
+                type={showConfirm ? "text" : "password"}
+                required
+                autoComplete="new-password"
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+                className={`${AUTH_TEXT_INPUT_CLASS} mt-0 pr-10`}
+              />
+              <button
+                type="button"
+                onClick={() => setShowConfirm((prev) => !prev)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 transition-colors hover:text-slate-600 dark:text-slate-500 dark:hover:text-slate-300"
+                aria-label={showConfirm ? "Hide confirm password" : "Show confirm password"}
+                title={showConfirm ? "Hide confirm password" : "Show confirm password"}
+              >
+                {showConfirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
           </div>
 
           {error && (
