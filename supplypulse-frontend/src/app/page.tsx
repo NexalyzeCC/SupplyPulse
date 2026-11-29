@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
 import {
   ShieldCheck,
   Zap,
@@ -60,14 +61,16 @@ export default async function LandingPage() {
       {/* ── Nav ── */}
       <header className="fixed inset-x-0 top-0 z-50 border-b border-slate-200/60 bg-white/80 backdrop-blur-md dark:border-slate-800/80 dark:bg-slate-950/80">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
-          <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600">
-              <ShieldCheck className="h-4 w-4 text-white" />
-            </div>
-            <span className="text-lg font-bold text-slate-900 dark:text-slate-100">
-              SupplyPulse
-            </span>
-          </div>
+          <Link href="/" className="flex items-center gap-2">
+            <Image
+              src="/supplypulse-logo-no-bg.png"
+              alt="SupplyPulse"
+              width={160}
+              height={55}
+              priority
+              className="h-8 sm:h-9 w-auto object-contain"
+            />
+          </Link>
           <div className="flex items-center gap-3">
             <Link
               href="/login"
@@ -225,14 +228,17 @@ export default async function LandingPage() {
       {/* ── Footer ── */}
       <footer className="border-t border-slate-800 bg-slate-950 px-6 py-8">
         <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-3 sm:flex-row">
-          <div className="flex items-center gap-2">
-            <div className="flex h-6 w-6 items-center justify-center rounded-md bg-blue-600">
-              <ShieldCheck className="h-3 w-3 text-white" />
-            </div>
-            <span className="text-sm font-semibold text-white">SupplyPulse</span>
-          </div>
+          <Link href="/" className="flex items-center gap-2">
+            <Image
+              src="/supplypulse-logo-no-bg.png"
+              alt="SupplyPulse"
+              width={130}
+              height={44}
+              className="h-6 w-auto object-contain opacity-90 hover:opacity-100 transition-opacity"
+            />
+          </Link>
           <p className="text-xs text-slate-500">
-            Risk scores are indicators only — not financial, legal, or investment
+            Risk scores are indicators only - not financial, legal, or investment
             advice. Always validate with qualified professionals before acting.
           </p>
           <p className="text-xs text-slate-600">

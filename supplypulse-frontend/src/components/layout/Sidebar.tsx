@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard,
@@ -67,14 +68,16 @@ export default function Sidebar({ email, tier, isOpen, onClose }: SidebarProps) 
     >
       {/* ── Brand + mobile close button ── */}
       <div className="flex h-16 shrink-0 items-center justify-between border-b border-slate-200 px-5 dark:border-slate-800">
-        <div className="flex items-center gap-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 shadow-lg shadow-blue-600/30">
-            <ShieldCheck className="h-4 w-4 text-white" />
-          </div>
-          <span className="text-base font-bold tracking-tight text-slate-900 dark:text-white">
-            SupplyPulse
-          </span>
-        </div>
+        <Link href="/dashboard" className="flex items-center gap-3">
+          <Image
+            src="/supplypulse-logo-no-bg.png"
+            alt="SupplyPulse"
+            width={140}
+            height={48}
+            className="h-7 w-auto object-contain"
+            priority
+          />
+        </Link>
 
         {/* Close button — visible on mobile only */}
         <button
