@@ -62,15 +62,15 @@ export default async function LandingPage() {
 
       {/* ── Nav ── */}
       <header className="fixed inset-x-0 top-0 z-50 border-b border-slate-200/60 bg-white/80 backdrop-blur-md dark:border-slate-800/80 dark:bg-slate-950/80">
-        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-4">
-          <Link href="/" className="flex items-center gap-2">
+        <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-3.5 sm:py-4">
+          <Link href="/" className="flex items-center shrink-0">
             <Image
               src="/supplypulse-logo-no-bg.png"
               alt="SupplyPulse"
-              width={160}
-              height={55}
+              width={180}
+              height={54}
               priority
-              className="h-8 sm:h-9 w-auto object-contain"
+              className="h-10 sm:h-11 w-auto object-contain transition-transform hover:scale-[1.02]"
             />
           </Link>
           <div className="flex items-center gap-3">
@@ -273,14 +273,14 @@ export default async function LandingPage() {
 
       {/* ── Footer ── */}
       <footer className="border-t border-slate-800 bg-slate-950 px-6 py-8">
-        <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-3 sm:flex-row">
-          <Link href="/" className="flex items-center gap-2">
+        <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-4 sm:flex-row">
+          <Link href="/" className="flex items-center shrink-0">
             <Image
               src="/supplypulse-logo-no-bg.png"
               alt="SupplyPulse"
-              width={130}
-              height={44}
-              className="h-6 w-auto object-contain opacity-90 hover:opacity-100 transition-opacity"
+              width={160}
+              height={48}
+              className="h-8 sm:h-9 w-auto object-contain opacity-90 hover:opacity-100 transition-opacity"
             />
           </Link>
           <p className="text-xs text-slate-500">

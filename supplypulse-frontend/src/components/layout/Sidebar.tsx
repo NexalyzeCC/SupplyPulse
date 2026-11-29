@@ -68,13 +68,13 @@ export default function Sidebar({ email, tier, isOpen, onClose }: SidebarProps) 
     >
       {/* ── Brand + mobile close button ── */}
       <div className="flex h-16 shrink-0 items-center justify-between border-b border-slate-200 px-5 dark:border-slate-800">
-        <Link href="/dashboard" className="flex items-center gap-3">
+        <Link href="/dashboard" className="flex items-center shrink-0">
           <Image
             src="/supplypulse-logo-no-bg.png"
             alt="SupplyPulse"
-            width={140}
-            height={48}
-            className="h-7 w-auto object-contain"
+            width={150}
+            height={45}
+            className="h-8 sm:h-9 w-auto object-contain"
             priority
           />
         </Link>
