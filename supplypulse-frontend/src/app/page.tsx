@@ -10,6 +10,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import GradientWaves from "@/components/ui/GradientWaves";
 
 // ─── Auth check ───────────────────────────────────────────────────────────────
 
@@ -88,96 +89,142 @@ export default async function LandingPage() {
         </div>
       </header>
 
-      {/* ── Hero ── */}
-      <section className="flex flex-1 flex-col items-center justify-center bg-slate-950 px-6 pb-24 pt-40 text-center lg:pt-48">
-        {/* Glow blobs */}
-        <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-          <div className="absolute -right-32 -top-32 h-[500px] w-[500px] rounded-full bg-blue-500/25 blur-3xl" />
-          <div className="absolute -bottom-16 left-1/4 h-[400px] w-[400px] rounded-full bg-indigo-600/20 blur-3xl" />
+      {/* ── Hero & Features Unified Section with Continuous Wave Background ── */}
+      <div className="relative w-full overflow-hidden bg-slate-950">
+        {/* Animated Gradient Waves Background extending down behind features */}
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[1250px] sm:h-[1380px] lg:h-[1480px]"
+          style={{
+            maskImage:
+              "linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 42%, rgba(0,0,0,0.65) 65%, rgba(0,0,0,0.2) 85%, transparent 100%)",
+            WebkitMaskImage:
+              "linear-gradient(to bottom, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 42%, rgba(0,0,0,0.65) 65%, rgba(0,0,0,0.2) 85%, transparent 100%)",
+          }}
+        >
+          <div className="pointer-events-auto h-full w-full">
+            <GradientWaves
+              horizonColor="#1d4ed8"
+              waveColor="#38bdf8"
+              crestColor="#ffffff"
+              speed={0.4}
+              amplitude={2.5}
+              relief={1}
+              lightAngle={120}
+              mouseInteraction
+              swellOnClick
+              lightMode={false}
+              waveScale={0.6}
+              waveRatio={0.9}
+              swell={35}
+              turbulence={20}
+              tilt={64}
+              zoom={1}
+              height={5.5}
+              fogDepth={15}
+              sheen={0.3}
+              brightness={1.1}
+              opacity={1}
+              grain={0.15}
+              quality="medium"
+              intro
+              parallaxStrength={0.5}
+              mouseStrength={0.6}
+              paused={false}
+            />
+          </div>
         </div>
 
-        <div className="relative mx-auto max-w-3xl">
-          <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-blue-500/30 bg-blue-500/10 px-4 py-1.5 text-sm font-medium text-blue-400">
-            <Zap className="h-3.5 w-3.5" />
-            AI-powered supply chain risk intelligence
-          </div>
+        {/* Ambient atmospheric glow bridging the hero into the features */}
+        <div
+          aria-hidden
+          className="pointer-events-none absolute left-1/2 top-[520px] -translate-x-1/2 h-[500px] w-[900px] rounded-full bg-blue-600/15 blur-[140px] z-0"
+        />
 
-          <h1 className="text-4xl font-extrabold leading-tight tracking-tight text-white sm:text-5xl lg:text-6xl">
-            Monitor supplier risk{" "}
-            <span
-              style={{
-                background: "linear-gradient(to right, #60a5fa, #818cf8)",
-                WebkitBackgroundClip: "text",
-                WebkitTextFillColor: "transparent",
-                backgroundClip: "text",
-              }}
-            >
-              before it becomes a crisis
-            </span>
-          </h1>
+        {/* ── Hero ── */}
+        <section className="relative z-10 flex min-h-[620px] flex-col items-center justify-center px-6 pb-16 pt-32 text-center sm:pb-20 sm:pt-36 lg:min-h-[680px] lg:pt-40">
+          <div className="relative mx-auto max-w-3xl">
+            <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-blue-400/30 bg-slate-900/70 px-4 py-1.5 text-xs sm:text-sm font-medium text-blue-300 backdrop-blur-md shadow-lg shadow-blue-950/50">
+              <Zap className="h-3.5 w-3.5 text-blue-400" />
+              AI-powered supply chain risk intelligence
+            </div>
 
-          <p className="mx-auto mt-6 max-w-xl text-lg leading-8 text-slate-400">
-            Add a supplier. The AI agent scans news, legal filings, and
-            financial signals and returns a 0–100 health score with an action
-            plan — in under 60 seconds.
-          </p>
+            <h1 className="text-4xl font-extrabold leading-tight tracking-tight text-white drop-shadow-md sm:text-5xl lg:text-6xl">
+              Monitor supplier risk{" "}
+              <span className="text-sky-300">
+                before it becomes a crisis
+              </span>
+            </h1>
 
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
-            <Link
-              href="/signup"
-              className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-7 py-3 text-sm font-semibold text-white shadow-lg shadow-blue-600/30 hover:bg-blue-500 transition-colors"
-            >
-              Get started free
-              <ArrowRight className="h-4 w-4" />
-            </Link>
-            <Link
-              href="/login"
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-700 px-7 py-3 text-sm font-semibold text-slate-300 hover:border-slate-500 hover:text-white transition-colors"
-            >
-              Sign in
-            </Link>
-          </div>
+            <p className="mx-auto mt-6 max-w-xl text-base sm:text-lg leading-relaxed text-slate-200 drop-shadow">
+              Add a supplier. The AI agent scans news, legal filings, and
+              financial signals and returns a 0–100 health score with an action
+              plan — in under 60 seconds.
+            </p>
 
-          <p className="mt-4 text-sm text-slate-500">
-            Free tier · 3 suppliers · No credit card required
-          </p>
-        </div>
-      </section>
+            <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
+              <Link
+                href="/signup"
+                className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-7 py-3.5 text-sm font-semibold text-white shadow-xl shadow-blue-600/35 transition-all hover:bg-blue-500 hover:scale-[1.02]"
+              >
+                Get started free
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+              <Link
+                href="/login"
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900/70 px-7 py-3.5 text-sm font-semibold text-slate-200 backdrop-blur-sm transition-all hover:border-slate-500 hover:text-white hover:scale-[1.02]"
+              >
+                Sign in
+              </Link>
+            </div>
 
-      {/* ── Feature highlights ── */}
-      <section className="bg-white px-6 py-20 dark:bg-slate-900">
-        <div className="mx-auto max-w-5xl">
-          <div className="mb-12 text-center">
-            <h2 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl dark:text-slate-100">
-              Everything you need to stay ahead of supply risk
-            </h2>
-            <p className="mt-3 text-slate-500 dark:text-slate-400">
-              Built on a transparent AI agent loop — no black boxes.
+            <p className="mt-5 text-xs sm:text-sm font-medium text-slate-400 drop-shadow">
+              Free tier · 3 suppliers · No credit card required
             </p>
           </div>
+        </section>
 
-          <div className="grid gap-6 sm:grid-cols-3">
-            {FEATURES.map(({ icon: Icon, title, body, iconCls, bgCls }) => (
-              <div
-                key={title}
-                className="rounded-2xl border border-slate-100 bg-slate-50 p-6 dark:border-slate-800 dark:bg-slate-950/80"
-              >
+        {/* ── Feature highlights ── */}
+        <section className="relative z-10 px-6 pb-24 pt-6 sm:pt-10 text-slate-100">
+          <div className="relative mx-auto max-w-5xl">
+            <div className="mb-14 text-center">
+              <h2 className="text-2xl font-bold tracking-tight text-white sm:text-3xl lg:text-4xl">
+                Everything you need to stay ahead of supply risk
+              </h2>
+              <p className="mt-3 text-base text-slate-300">
+                Built on a transparent AI agent loop — no black boxes.
+              </p>
+            </div>
+
+            <div className="grid gap-6 sm:grid-cols-3">
+              {FEATURES.map(({ icon: Icon, title, body, iconCls, bgCls }) => (
                 <div
-                  className={`mb-4 flex h-10 w-10 items-center justify-center rounded-xl ${bgCls}`}
+                  key={title}
+                  className="group relative rounded-2xl border border-slate-800/80 bg-slate-950/60 p-6 backdrop-blur-md transition-all duration-300 hover:border-blue-500/50 hover:bg-slate-900/80 hover:shadow-xl hover:shadow-blue-950/30"
                 >
-                  <Icon className={`h-5 w-5 ${iconCls}`} />
+                  <div
+                    className={`mb-4 flex h-10 w-10 items-center justify-center rounded-xl ${bgCls}`}
+                  >
+                    <Icon className={`h-5 w-5 ${iconCls}`} />
+                  </div>
+                  <h3 className="mb-2 text-base font-semibold text-white">
+                    {title}
+                  </h3>
+                  <p className="text-sm leading-relaxed text-slate-300">
+                    {body}
+                  </p>
                 </div>
-                <h3 className="mb-2 text-base font-semibold text-slate-900 dark:text-slate-100">
-                  {title}
-                </h3>
-                <p className="text-sm leading-7 text-slate-500 dark:text-slate-400">
-                  {body}
-                </p>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+
+        {/* Soft bottom fade at the base of the feature highlights section */}
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 bottom-0 z-[1] h-48 sm:h-64 bg-gradient-to-t from-slate-950 via-slate-950/80 to-transparent"
+        />
+      </div>
 
       {/* ── CTA banner ── */}
       <section className="bg-slate-950 px-6 py-20">
