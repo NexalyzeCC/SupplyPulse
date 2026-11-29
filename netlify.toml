@@ -2,7 +2,6 @@
   base    = "supplypulse-frontend"
   command = "npm run build"
   publish = ".next"
-  environment = { SECRETS_SCAN_ENABLED = "false", SECRETS_SCAN_OMIT_PATHS = ".next/**, supplypulse-frontend/.next/**, .netlify/**, **/llm.js" }
 
 [build.environment]
   NPM_FLAGS = "--include=dev"
