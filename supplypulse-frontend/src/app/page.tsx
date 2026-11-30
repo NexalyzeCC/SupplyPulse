@@ -283,13 +283,26 @@ export default async function LandingPage() {
               className="h-8 sm:h-9 w-auto object-contain opacity-90 hover:opacity-100 transition-opacity"
             />
           </Link>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-slate-500 text-center sm:text-left max-w-md">
             Risk scores are indicators only - not financial, legal, or investment
             advice. Always validate with qualified professionals before acting.
           </p>
-          <p className="text-xs text-slate-600">
-            © {new Date().getFullYear()} SupplyPulse
-          </p>
+          <div className="flex flex-col items-center sm:items-end gap-1 text-xs shrink-0">
+            <p className="text-slate-600">
+              © {new Date().getFullYear()} SupplyPulse
+            </p>
+            <p className="text-slate-500">
+              Developed by{" "}
+              <a
+                href="https://nexalyze-web.vercel.app/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-slate-400 hover:text-white underline underline-offset-2 transition-colors"
+              >
+                Nexalyze
+              </a>
+            </p>
+          </div>
         </div>
       </footer>
 
