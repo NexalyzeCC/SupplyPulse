@@ -1,12 +1,17 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AUTH_TEXT_INPUT_CLASS } from "@/lib/auth-field-classes";
 import { AUTH_REDIRECT_ERRORS, authErrorMessage } from "@/lib/auth-errors";
 import { getPublicSiteOrigin } from "@/lib/site-origin";
 import { createClient } from "@/lib/supabase/client";
+import Turnstile, {
+  CAPTCHA_REQUIRED_MESSAGE,
+  captchaEnabled,
+  type TurnstileHandle,
+} from "@/components/auth/Turnstile";
 
 function ForgotPasswordForm() {
   const searchParams = useSearchParams();
@@ -16,10 +21,18 @@ function ForgotPasswordForm() {
   const [error, setError] = useState<string | null>(linkError);
   const [sent, setSent] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const captchaRef = useRef<TurnstileHandle>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+
+    if (captchaEnabled && !captchaToken) {
+      setError(CAPTCHA_REQUIRED_MESSAGE);
+      return;
+    }
+
     setLoading(true);
 
     const supabase = createClient();
@@ -27,7 +40,9 @@ function ForgotPasswordForm() {
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
       // Default template uses this (PKCE). Custom template links to /confirm.
       redirectTo: `${origin}/callback?next=/reset-password`,
+      captchaToken: captchaToken ?? undefined,
     });
+    captchaRef.current?.reset(); // tokens are single-use
 
     setLoading(false);
     // Only surface rate limiting, so the form never reveals whether an account exists.
@@ -77,6 +92,8 @@ function ForgotPasswordForm() {
                   className={AUTH_TEXT_INPUT_CLASS}
                 />
               </div>
+
+              <Turnstile ref={captchaRef} onToken={setCaptchaToken} />
 
               {error && (
                 <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-600 dark:border-red-900/50 dark:bg-red-950/35 dark:text-red-300">

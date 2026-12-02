@@ -14,6 +14,7 @@
 const { createClient } = require("@supabase/supabase-js");
 const { runAgentLoop } = require("./lib/agent/loop");
 const { captureError } = require("./lib/sentry");
+const { hasScheduledSecret } = require("./lib/secrets");
 
 const MAX_ATTEMPTS   = 3;
 const MAX_JOBS_PER_RUN = 50;
@@ -82,13 +83,7 @@ async function failJob(supabase, job, err) {
 }
 
 exports.handler = async (event) => {
-  const secret = process.env.SCHEDULED_SECRET;
-  const header =
-    event.headers?.["x-scheduled-secret"] ??
-    event.headers?.["X-Scheduled-Secret"] ??
-    "";
-
-  if (!secret || header !== secret) {
+  if (!hasScheduledSecret(event)) {
     return { statusCode: 401, body: "Unauthorized" };
   }
 

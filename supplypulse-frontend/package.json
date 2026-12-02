@@ -2,8 +2,8 @@
   "name": "supplypulse",
   "version": "0.1.0",
   "private": true,
-    "engines": { 
-    "node": ">=22.12" 
+  "engines": {
+    "node": ">=22.12"
   },
   "scripts": {
     "predev": "node scripts/clean-dev-lock.js",
@@ -13,19 +13,19 @@
     "lint": "eslint",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:rls": "vitest run tests/rls.test.js",
     "typecheck": "tsc --noEmit"
   },
-
   "dependencies": {
     "@netlify/functions": "^5.2.1",
-    "@sentry/nextjs": "^11.2.0",
+    "@sentry/node": "^11.22.0",
     "@stripe/stripe-js": "^9.5.0",
     "@supabase/ssr": "^0.10.3",
     "@supabase/supabase-js": "^2.105.4",
     "@tailwindcss/postcss": "^4",
     "lightningcss": "^1.32.0",
     "lucide-react": "^1.16.0",
-    "next": "^16.2.6",
+    "next": "^16.4.6",
     "openai": "^6.38.0",
     "react": "19.2.4",
     "react-dom": "19.2.4",
@@ -34,7 +34,7 @@
     "sonner": "^2.0.7",
     "stripe": "^17.7.0",
     "tailwindcss": "^4",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@netlify/plugin-nextjs": "^5.15.11",
@@ -42,9 +42,9 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.2.6",
+    "eslint-config-next": "^16.4.6",
     "typescript": "^5",
-    "vitest": "^5.0.2"
+    "vitest": "^5.1.2"
   },
   "optionalDependencies": {
     "@tailwindcss/oxide-linux-x64-gnu": "4.3.0",

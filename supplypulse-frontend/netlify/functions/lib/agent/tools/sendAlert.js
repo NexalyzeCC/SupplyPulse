@@ -1,6 +1,7 @@
 const { createClient } = require("@supabase/supabase-js");
 const { sendEmail } = require("../../email");
 const { buildAlertEmail, buildSlackPayload } = require("../../email-template");
+const { sanitizeSlackWebhook } = require("../../sanitize");
 
 const DROP_THRESHOLD = 10;
 
@@ -34,6 +35,16 @@ async function fetchPreviousScore(supabase, supplierId, currentScoreId) {
 }
 
 /**
+ * Defence in depth against SSRF: the API and DB constraints already restrict
+ * webhooks to hooks.slack.com, but re-check right before our server POSTs.
+ */
+function addSlack(set, url) {
+  const clean = sanitizeSlackWebhook(url);
+  if (clean) set.add(clean);
+  else console.warn("[sendAlert] Skipping non-Slack webhook URL");
+}
+
+/**
  * Enabled, verified recipients for this supplier: rows targeting it directly,
  * plus the owner's account-wide rows (supplier_id IS NULL).
  * @returns {Promise<{ emails:string[], slackUrls:string[] }>}
@@ -59,11 +70,11 @@ async function resolveRecipients(supabase, supplier) {
     if (row.channel === "email" && row.destination) {
       emails.set(row.destination.toLowerCase(), row.destination);
     }
-    if (row.channel === "slack" && row.destination) slackUrls.add(row.destination);
+    if (row.channel === "slack" && row.destination) addSlack(slackUrls, row.destination);
   }
 
   // Per-supplier webhook on the supplier row is additive, not exclusive.
-  if (supplier.slack_webhook) slackUrls.add(supplier.slack_webhook);
+  if (supplier.slack_webhook) addSlack(slackUrls, supplier.slack_webhook);
 
   // Local-dev safety net only — never in deployed contexts.
   if (emails.size === 0 && process.env.NETLIFY_DEV === "true" && process.env.ALERT_TO_EMAIL) {
@@ -170,6 +181,8 @@ async function sendAlert(supplier, scoreResult, scoreId, signals = []) {
           method:  "POST",
           headers: { "Content-Type": "application/json" },
           body:    JSON.stringify(payload),
+          redirect: "error",                  // never follow Slack → elsewhere
+          signal:   AbortSignal.timeout(5000),
         }).then((res) => {
           if (!res.ok) throw new Error(`Slack webhook returned ${res.status}`);
           return res;

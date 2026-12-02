@@ -226,7 +226,7 @@ exports.handler = async (event) => {
     );
   } catch (err) {
     console.error("[stripe-webhook] signature verification failed:", err.message);
-    return { statusCode: 400, body: `Webhook Error: ${err.message}` };
+    return { statusCode: 400, body: "Invalid signature" };
   }
 
   try {
@@ -246,7 +246,8 @@ exports.handler = async (event) => {
   } catch (err) {
     captureError(err, { fn: "stripe-webhook", eventType: stripeEvent.type });
     console.error(`[stripe-webhook] ${stripeEvent.type}:`, err);
-    return { statusCode: 500, body: JSON.stringify({ error: err.message }) };
+    // Non-2xx makes Stripe retry; the details stay in logs and Sentry.
+    return { statusCode: 500, body: JSON.stringify({ error: "Webhook handler failed" }) };
   }
 
   return { statusCode: 200, body: JSON.stringify({ received: true }) };

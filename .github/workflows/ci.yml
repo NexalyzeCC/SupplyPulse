@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -21,6 +24,10 @@ jobs:
           cache-dependency-path: supplypulse-frontend/package-lock.json
 
       - run: npm ci
+
+      # Any known vulnerability (any severity, prod or dev) fails the build.
+      - run: npm audit --audit-level=low
+
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
@@ -30,3 +37,64 @@ jobs:
           NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
           NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder-anon-key
           NEXT_PUBLIC_SITE_URL: https://example.invalid
+
+      - name: No secrets in the browser bundle
+        run: node scripts/check-bundle-secrets.js
+
+  root-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm audit --audit-level=low
+
+  # Applies every migration to a fresh local Supabase and proves users can
+  # only read their own rows (tests/rls.test.js).
+  rls:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: supplypulse-frontend/package-lock.json
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      # seed.sql uses psql \set and a fixed user id; the RLS test creates
+      # its own users instead.
+      - run: rm -f supabase/seed.sql
+
+      - name: Start Supabase
+        run: supabase start -x studio,imgproxy,inbucket,edge-runtime,logflare,vector,supavisor,storage-api,realtime
+
+      - name: Export keys
+        run: |
+          supabase status -o env > /tmp/sb.env
+          . /tmp/sb.env
+          echo "RLS_TEST_SUPABASE_URL=$API_URL" >> "$GITHUB_ENV"
+          echo "::add-mask::$SERVICE_ROLE_KEY"
+          echo "RLS_TEST_ANON_KEY=$ANON_KEY" >> "$GITHUB_ENV"
+          echo "RLS_TEST_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY" >> "$GITHUB_ENV"
+
+      - run: npm ci
+        working-directory: supplypulse-frontend
+
+      - run: npm run test:rls
+        working-directory: supplypulse-frontend
+
+  gitleaks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

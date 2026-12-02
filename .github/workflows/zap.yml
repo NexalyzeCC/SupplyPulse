@@ -1,0 +1,25 @@
+name: ZAP baseline scan
+
+# Run by hand against a deploy preview (never against production with real
+# users): Actions → "ZAP baseline scan" → Run workflow → paste the URL.
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "URL to scan, e.g. https://deploy-preview-12--supplypulse.netlify.app"
+        required: true
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  zap:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: zaproxy/action-baseline@v0.14.0
+        with:
+          target: ${{ github.event.inputs.target }}
+          allow_issue_writing: false
+          fail_action: true

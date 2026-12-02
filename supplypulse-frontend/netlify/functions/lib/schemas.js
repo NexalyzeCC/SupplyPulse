@@ -1,0 +1,72 @@
+/**
+ * Zod schemas for request bodies. Used with parseJsonBody() from lib/http.js.
+ * Unknown keys are stripped (zod's default), so clients can't smuggle extra
+ * columns such as user_id or verified_at into inserts.
+ *
+ * Sanitisation of the accepted strings (prompt-injection defence, Slack host
+ * allowlist) still happens in the handlers via lib/sanitize.js.
+ */
+
+const { z } = require("zod");
+const { UUID_RE } = require("./http");
+
+const Id = z.string().regex(UUID_RE, "must be a valid id");
+
+const OptionalText = z.string().max(200).nullable().optional();
+const Criticality = z.enum(["low", "medium", "high", "critical"], {
+  error: "must be low, medium, high, or critical",
+});
+const Threshold = z
+  .number({ error: "must be a number between 0 and 100" })
+  .int("must be a whole number")
+  .min(0, "must be between 0 and 100")
+  .max(100, "must be between 0 and 100");
+const SlackWebhookInput = z.string().max(500).nullable().optional();
+
+const SupplierFields = {
+  name: z.string({ error: "is required" }).trim().min(1, "is required").max(200),
+  country: OptionalText,
+  category: OptionalText,
+  criticality: Criticality.optional(),
+  alert_threshold: Threshold.optional(),
+  slack_webhook: SlackWebhookInput,
+};
+
+const SupplierCreate = z.object(SupplierFields);
+
+const SupplierUpdate = z.object({
+  supplierId: Id,
+  ...SupplierFields,
+  name: SupplierFields.name.optional(),
+});
+
+const ScoreSupplier = z.object({
+  supplierId: Id,
+  forceRefresh: z.boolean().optional(),
+});
+
+const RecipientCreate = z.object({
+  channel: z.enum(["email", "slack"], { error: "must be email or slack" }),
+  destination: z.string({ error: "is required" }).trim().min(1, "is required").max(500),
+  supplier_id: Id.nullable().optional(),
+});
+
+const RecipientResend = z.object({
+  action: z.literal("resend_verification"),
+  id: Id,
+});
+
+const RecipientToggle = z.object({
+  id: Id,
+  enabled: z.boolean({ error: "must be true or false" }),
+});
+
+module.exports = {
+  Id,
+  SupplierCreate,
+  SupplierUpdate,
+  ScoreSupplier,
+  RecipientCreate,
+  RecipientResend,
+  RecipientToggle,
+};

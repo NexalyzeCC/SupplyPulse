@@ -11,6 +11,7 @@
 
 const { verifyUser } = require("./lib/auth");
 const { HEADERS, preflight } = require("./lib/cors");
+const { enforceRateLimit, LIMITS } = require("./lib/rate-limit");
 const { sendEmail } = require("./lib/email");
 const { welcomeEmail } = require("./lib/email-templates");
 const { captureError } = require("./lib/sentry");
@@ -41,6 +42,9 @@ exports.handler = async (event) => {
 
   const { user, error: authError } = await verifyUser(event);
   if (!user) return json(401, { error: authError ?? "Unauthorized" });
+
+  const limited = await enforceRateLimit(`u:${user.id}:send-welcome`, LIMITS.welcome);
+  if (limited) return limited;
 
   try {
     if (!isWelcomeEligible(user)) return json(200, { status: "not_eligible" });

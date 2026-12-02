@@ -13,23 +13,15 @@
 
 const { createClient } = require("@supabase/supabase-js");
 const { verifyUser }   = require("./lib/auth");
-const { HEADERS, preflight } = require("./lib/cors");
-
-function json(statusCode, body) {
-  return {
-    statusCode,
-    headers: { ...HEADERS, "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  };
-}
+const { preflight }    = require("./lib/cors");
+const { json, methodNotAllowed, isUuid, serverError } = require("./lib/http");
+const { enforceRateLimit, LIMITS } = require("./lib/rate-limit");
 
 exports.handler = async (event) => {
   const pre = preflight(event);
   if (pre) return pre;
 
-  if (event.httpMethod !== "GET") {
-    return { statusCode: 405, headers: HEADERS, body: "Method Not Allowed" };
-  }
+  if (event.httpMethod !== "GET") return methodNotAllowed();
 
   // ── Auth ───────────────────────────────────────────────────────────────────
   const { user, error: authError } = await verifyUser(event);
@@ -37,10 +29,13 @@ exports.handler = async (event) => {
     return json(401, { error: authError ?? "Unauthorized" });
   }
 
+  const limited = await enforceRateLimit(`u:${user.id}:score-history`, LIMITS.default);
+  if (limited) return limited;
+
   // ── Input ──────────────────────────────────────────────────────────────────
   const supplierId = event.queryStringParameters?.supplierId;
-  if (!supplierId) {
-    return json(400, { error: "supplierId query param is required" });
+  if (!isUuid(supplierId)) {
+    return json(400, { error: "supplierId query param must be a valid id" });
   }
 
   const supabase = createClient(
@@ -58,10 +53,7 @@ exports.handler = async (event) => {
       .eq("user_id", user.id)
       .maybeSingle();
 
-    if (supplierErr) {
-      return json(500, { error: supplierErr.message });
-    }
-
+    if (supplierErr) throw supplierErr;
     if (!supplier) {
       return json(404, { error: "Supplier not found" });
     }
@@ -74,14 +66,10 @@ exports.handler = async (event) => {
       .order("created_at", { ascending: true }) // ascending for chart x-axis
       .limit(30);
 
-    if (error) {
-      console.error("[score-history] Query error:", error.message);
-      return json(500, { error: error.message });
-    }
+    if (error) throw error;
 
     return json(200, data ?? []);
   } catch (err) {
-    console.error("[score-history] Unhandled error:", err);
-    return json(500, { error: err.message });
+    return serverError(err, { fn: "score-history", supplierId, userId: user.id });
   }
 };

@@ -13,29 +13,24 @@
 
 const { createClient } = require("@supabase/supabase-js");
 const { verifyUser }   = require("./lib/auth");
-const { HEADERS, preflight } = require("./lib/cors");
-
-function json(statusCode, body) {
-  return {
-    statusCode,
-    headers: { ...HEADERS, "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  };
-}
+const { preflight }    = require("./lib/cors");
+const { json, methodNotAllowed, serverError } = require("./lib/http");
+const { enforceRateLimit, LIMITS } = require("./lib/rate-limit");
 
 exports.handler = async (event) => {
   const pre = preflight(event);
   if (pre) return pre;
 
-  if (event.httpMethod !== "GET") {
-    return { statusCode: 405, headers: HEADERS, body: "Method Not Allowed" };
-  }
+  if (event.httpMethod !== "GET") return methodNotAllowed();
 
   // ── Auth ───────────────────────────────────────────────────────────────────
   const { user, error: authError } = await verifyUser(event);
   if (!user) {
     return json(401, { error: authError ?? "Unauthorized" });
   }
+
+  const limited = await enforceRateLimit(`u:${user.id}:alerts`, LIMITS.default);
+  if (limited) return limited;
 
   const supabase = createClient(
     process.env.SUPABASE_URL,
@@ -45,8 +40,7 @@ exports.handler = async (event) => {
 
   try {
     // Join alert_log → suppliers to filter by the authenticated user's suppliers.
-    // The alert_log table has: id, supplier_id, score_id, score, channels, created_at
-        const { data, error } = await supabase
+    const { data, error } = await supabase
       .from("alert_log")
       .select(`
         id,
@@ -61,10 +55,7 @@ exports.handler = async (event) => {
       .order("sent_at", { ascending: false })
       .limit(50);
 
-    if (error) {
-      console.error("[alerts] Query error:", error.message);
-      return json(500, { error: error.message });
-    }
+    if (error) throw error;
 
     const entries = (data ?? []).map((row) => ({
       id:          row.id,
@@ -82,9 +73,6 @@ exports.handler = async (event) => {
 
     return json(200, entries);
   } catch (err) {
-    captureError(err, { fn: "score-supplier", supplierId });
-    console.error("[score-supplier] Unhandled error:", err);
-    return json(500, { error: err.message ?? "Internal server error" });
+    return serverError(err, { fn: "alerts", userId: user.id });
   }
-  
 };

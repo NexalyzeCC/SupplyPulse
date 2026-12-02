@@ -17,24 +17,20 @@
 
 const { createClient }  = require("@supabase/supabase-js");
 const { verifyUser }    = require("./lib/auth");
-const { HEADERS, preflight } = require("./lib/cors");
-const { captureError } = require("./lib/sentry");
+const { preflight }     = require("./lib/cors");
+const { captureError }  = require("./lib/sentry");
+const { json, methodNotAllowed, isUuid } = require("./lib/http");
+const { enforceRateLimit, LIMITS } = require("./lib/rate-limit");
 
-function json(statusCode, body) {
-  return {
-    statusCode,
-    headers: { ...HEADERS, "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  };
-}
+// Internal errors (DB messages, worker exceptions stored in scan_jobs.error)
+// stay in logs/Sentry; the browser only ever sees this.
+const GENERIC_FAILURE = "The scan failed. Please try again.";
 
 exports.handler = async (event) => {
   const pre = preflight(event);
   if (pre) return pre;
 
-  if (event.httpMethod !== "GET") {
-    return { statusCode: 405, headers: HEADERS, body: "Method Not Allowed" };
-  }
+  if (event.httpMethod !== "GET") return methodNotAllowed();
 
   // ── Auth ───────────────────────────────────────────────────────────────────
   const { user, error: authError } = await verifyUser(event);
@@ -42,10 +38,13 @@ exports.handler = async (event) => {
     return json(401, { status: "failed", message: authError ?? "Unauthorized" });
   }
 
+  const limited = await enforceRateLimit(`u:${user.id}:score-status`, LIMITS.default);
+  if (limited) return limited;
+
   // ── Input validation ───────────────────────────────────────────────────────
   const supplierId = event.queryStringParameters?.id;
-  if (!supplierId) {
-    return json(400, { status: "failed", message: "id query param is required" });
+  if (!isUuid(supplierId)) {
+    return json(400, { status: "failed", message: "id query param must be a valid id" });
   }
 
   // Use service-role client for all reads (bypasses anon RLS restrictions on
@@ -56,7 +55,7 @@ exports.handler = async (event) => {
     { auth: { persistSession: false } },
   );
 
-    try {
+  try {
     // ── Ownership check ──────────────────────────────────────────────────────
     const { data: supplier, error: supplierErr } = await supabase
       .from("suppliers")
@@ -65,7 +64,7 @@ exports.handler = async (event) => {
       .eq("user_id", user.id)
       .maybeSingle();
 
-    if (supplierErr) return json(500, { status: "failed", message: supplierErr.message });
+    if (supplierErr) throw supplierErr;
     if (!supplier)   return json(404, { status: "failed", message: "Supplier not found" });
 
     // ── Most recent job for this supplier ────────────────────────────────────
@@ -77,7 +76,7 @@ exports.handler = async (event) => {
       .limit(1)
       .maybeSingle();
 
-    if (jobErr) return json(500, { status: "failed", message: jobErr.message });
+    if (jobErr) throw jobErr;
 
     if (!job) {
       // No job was ever enqueued for this supplier.
@@ -90,7 +89,7 @@ exports.handler = async (event) => {
     if (job.status === "failed") {
       return json(200, {
         status:  "failed",
-        message: job.error ?? "The agent scan failed. Please try again.",
+        message: GENERIC_FAILURE,
       });
     }
 
@@ -101,7 +100,7 @@ exports.handler = async (event) => {
       .eq("id", job.score_id)
       .maybeSingle();
 
-    if (scoreErr) return json(500, { status: "failed", message: scoreErr.message });
+    if (scoreErr) throw scoreErr;
 
     if (!score) {
       // Job completed but was skipped by the idempotency guard — fall back to
@@ -133,6 +132,6 @@ exports.handler = async (event) => {
   } catch (err) {
     captureError(err, { fn: "score-status", supplierId });
     console.error("[score-status] Unhandled error:", err);
-    return json(500, { status: "failed", message: err.message });
+    return json(500, { status: "failed", message: GENERIC_FAILURE });
   }
 };

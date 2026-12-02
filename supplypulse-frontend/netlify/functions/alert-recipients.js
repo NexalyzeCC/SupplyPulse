@@ -17,13 +17,21 @@
 
 const { createClient } = require("@supabase/supabase-js");
 const { verifyUser }   = require("./lib/auth");
-const { HEADERS, preflight } = require("./lib/cors");
-const { sanitizeText, sanitizeUrl } = require("./lib/sanitize");
+const { preflight } = require("./lib/cors");
+const { sanitizeText, sanitizeSlackWebhook } = require("./lib/sanitize");
 const { captureError } = require("./lib/sentry");
 const { sendEmail, generateToken, hashToken, appUrl } = require("./lib/email");
 const { recipientVerifyEmail } = require("./lib/email-templates");
+const {
+  json,
+  methodNotAllowed,
+  parseJsonBody,
+  isUuid,
+  serverError,
+} = require("./lib/http");
+const { enforceRateLimit, LIMITS } = require("./lib/rate-limit");
+const { RecipientCreate, RecipientResend, RecipientToggle } = require("./lib/schemas");
 
-const VALID_CHANNELS = new Set(["email", "slack"]);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // Never return verify_token_hash to the browser.
@@ -54,14 +62,6 @@ function verifyLink(id, token) {
 }
 
 // ─── Handler plumbing ────────────────────────────────────────────────────────
-
-function json(statusCode, body) {
-  return {
-    statusCode,
-    headers: { ...HEADERS, "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  };
-}
 
 function getServiceClient() {
   return createClient(
@@ -105,6 +105,9 @@ exports.handler = async (event) => {
   const { user, error: authError } = await verifyUser(event);
   if (!user) return json(401, { error: authError ?? "Unauthorized" });
 
+  const limited = await enforceRateLimit(`u:${user.id}:alert-recipients`, LIMITS.default);
+  if (limited) return limited;
+
   const supabase = getServiceClient();
   const method   = event.httpMethod;
 
@@ -117,19 +120,20 @@ exports.handler = async (event) => {
         .eq("user_id", user.id)
         .order("created_at", { ascending: true });
 
-      if (error) return json(500, { error: error.message });
+      if (error) throw error;
       return json(200, data ?? []);
     }
 
     // ── POST ───────────────────────────────────────────────────────────────
     if (method === "POST") {
-      let body;
-      try { body = JSON.parse(event.body || "{}"); }
-      catch { return json(400, { error: "Invalid JSON body" }); }
+      const raw = parseJsonBody(event);
+      if (raw.response) return raw.response;
 
       // ── Resend verification ──
-      if (body.action === "resend_verification") {
-        if (!body.id) return json(400, { error: "id is required" });
+      if (raw.data?.action === "resend_verification") {
+        const parsed = RecipientResend.safeParse(raw.data);
+        if (!parsed.success) return json(400, { error: "id must be a valid id" });
+        const body = parsed.data;
 
         const { data: row } = await supabase
           .from("alert_recipients")
@@ -151,14 +155,15 @@ exports.handler = async (event) => {
       }
 
       // ── Add destination ──
-      const { channel, destination, supplier_id } = body;
+      const addLimited = await enforceRateLimit(`u:${user.id}:alert-recipients:add`, LIMITS.addRecipient);
+      if (addLimited) return addLimited;
 
-      if (!VALID_CHANNELS.has(channel)) {
-        return json(400, { error: "channel must be email or slack" });
+      const parsed = RecipientCreate.safeParse(raw.data);
+      if (!parsed.success) {
+        const issue = parsed.error.issues[0];
+        return json(400, { error: `${issue.path.join(".") || "body"}: ${issue.message}` });
       }
-      if (!destination || typeof destination !== "string") {
-        return json(400, { error: "destination is required" });
-      }
+      const { channel, destination, supplier_id } = parsed.data;
 
       let clean;
       if (channel === "email") {
@@ -167,9 +172,11 @@ exports.handler = async (event) => {
           return json(400, { error: "destination must be a valid email address" });
         }
       } else {
-        clean = sanitizeUrl(destination);
+        clean = sanitizeSlackWebhook(destination);
         if (!clean) {
-          return json(400, { error: "destination must be a valid http(s) webhook URL" });
+          return json(400, {
+            error: "destination must be a Slack incoming webhook URL (https://hooks.slack.com/services/…)",
+          });
         }
       }
 
@@ -218,7 +225,7 @@ exports.handler = async (event) => {
         if (error.code === "23505") {
           return json(409, { error: "That destination is already configured" });
         }
-        return json(500, { error: error.message });
+        throw error;
       }
 
       let verificationSent = false;
@@ -235,14 +242,9 @@ exports.handler = async (event) => {
 
     // ── PATCH ──────────────────────────────────────────────────────────────
     if (method === "PATCH") {
-      let body;
-      try { body = JSON.parse(event.body || "{}"); }
-      catch { return json(400, { error: "Invalid JSON body" }); }
-
-      const { id, enabled } = body;
-      if (!id || typeof enabled !== "boolean") {
-        return json(400, { error: "id and enabled (boolean) are required" });
-      }
+      const parsed = parseJsonBody(event, RecipientToggle);
+      if (parsed.response) return parsed.response;
+      const { id, enabled } = parsed.data;
 
       const { data, error } = await supabase
         .from("alert_recipients")
@@ -252,7 +254,7 @@ exports.handler = async (event) => {
         .select(PUBLIC_COLUMNS)
         .maybeSingle();
 
-      if (error) return json(500, { error: error.message });
+      if (error) throw error;
       if (!data)  return json(404, { error: "Recipient not found" });
       return json(200, data);
     }
@@ -260,7 +262,7 @@ exports.handler = async (event) => {
     // ── DELETE ─────────────────────────────────────────────────────────────
     if (method === "DELETE") {
       const id = event.queryStringParameters?.id;
-      if (!id) return json(400, { error: "id query param is required" });
+      if (!isUuid(id)) return json(400, { error: "id query param must be a valid id" });
 
       const { error } = await supabase
         .from("alert_recipients")
@@ -268,15 +270,13 @@ exports.handler = async (event) => {
         .eq("id", id)
         .eq("user_id", user.id);
 
-      if (error) return json(500, { error: error.message });
+      if (error) throw error;
       return json(200, { ok: true });
     }
 
-    return { statusCode: 405, headers: HEADERS, body: "Method Not Allowed" };
+    return methodNotAllowed();
   } catch (err) {
-    captureError(err, { fn: "alert-recipients", userId: user.id });
-    console.error("[alert-recipients] Unhandled error:", err);
-    return json(500, { error: err.message });
+    return serverError(err, { fn: "alert-recipients", method, userId: user.id });
   }
 };
 

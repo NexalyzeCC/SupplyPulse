@@ -1,6 +1,17 @@
+/**
+ * POST /.netlify/functions/create-checkout   { plan: "pro" | "enterprise" }
+ *
+ * Starts a Stripe Checkout session for the authenticated user. Users who
+ * already have an active subscription are sent to the billing portal instead
+ * (409) so they can't end up paying for two subscriptions.
+ */
+
+const { z } = require("zod");
 const { verifyUser } = require("./lib/auth");
 const { stripe } = require("./lib/stripe-client");
-const { HEADERS, preflight } = require("./lib/cors");
+const { preflight } = require("./lib/cors");
+const { json, methodNotAllowed, parseJsonBody, serverError } = require("./lib/http");
+const { enforceRateLimit, LIMITS } = require("./lib/rate-limit");
 const { createClient } = require("@supabase/supabase-js");
 
 const PLAN_PRICES = {
@@ -8,19 +19,22 @@ const PLAN_PRICES = {
   enterprise: "STRIPE_PRICE_ENTERPRISE",
 };
 
+const CheckoutBody = z.object({
+  plan: z.enum(["pro", "enterprise"], { error: 'must be "pro" or "enterprise"' }),
+});
+
 const supabase = createClient(
   process.env.SUPABASE_URL,
   process.env.SUPABASE_SERVICE_ROLE_KEY
 );
 
-async function getOrCreateStripeCustomer(user) {
-  const { data: row, error: fetchError } = await supabase
-    .from("user_subscriptions")
-    .select("stripe_customer_id")
-    .eq("user_id", user.id)
-    .maybeSingle();
+/** True when the row describes a live, paid Stripe subscription. */
+function hasActiveSubscription(row) {
+  return Boolean(row?.stripe_subscription_id) &&
+    ["active", "trialing", "past_due"].includes(row?.status);
+}
 
-  if (fetchError) throw new Error(fetchError.message);
+async function getOrCreateStripeCustomer(user, row) {
   if (row?.stripe_customer_id) return row.stripe_customer_id;
 
   const customer = await stripe.customers.create({
@@ -35,7 +49,7 @@ async function getOrCreateStripeCustomer(user) {
       { onConflict: "user_id" }
     );
 
-  if (upsertError) throw new Error(upsertError.message);
+  if (upsertError) throw upsertError;
   return customer.id;
 }
 
@@ -43,43 +57,40 @@ exports.handler = async (event) => {
   const pre = preflight(event);
   if (pre) return pre;
 
-  if (event.httpMethod !== "POST") {
-    return { statusCode: 405, headers: HEADERS, body: JSON.stringify({ error: "Method Not Allowed" }) };
-  }
+  if (event.httpMethod !== "POST") return methodNotAllowed();
 
   const { user, error: authError } = await verifyUser(event);
-  if (authError) {
-    return { statusCode: 401, headers: HEADERS, body: JSON.stringify({ error: authError }) };
-  }
+  if (!user) return json(401, { error: authError ?? "Unauthorized" });
 
-  let body;
-  try {
-    body = JSON.parse(event.body || "{}");
-  } catch {
-    return { statusCode: 400, headers: HEADERS, body: JSON.stringify({ error: "Invalid JSON body" }) };
-  }
+  const limited = await enforceRateLimit(`u:${user.id}:create-checkout`, LIMITS.billing);
+  if (limited) return limited;
 
-  const { plan } = body;
-  if (!plan || !PLAN_PRICES[plan]) {
-    return {
-      statusCode: 400,
-      headers: HEADERS,
-      body: JSON.stringify({ error: 'plan must be "pro" or "enterprise"' }),
-    };
-  }
+  const parsed = parseJsonBody(event, CheckoutBody);
+  if (parsed.response) return parsed.response;
+  const { plan } = parsed.data;
 
   const priceId = process.env[PLAN_PRICES[plan]];
-  if (!priceId) {
-    return { statusCode: 500, headers: HEADERS, body: JSON.stringify({ error: "Price not configured" }) };
-  }
-
   const appUrl = process.env.APP_URL?.replace(/\/$/, "");
-  if (!appUrl) {
-    return { statusCode: 500, headers: HEADERS, body: JSON.stringify({ error: "APP_URL not configured" }) };
+  if (!priceId || !appUrl) {
+    console.error("[create-checkout] STRIPE_PRICE_* or APP_URL is not configured");
+    return json(500, { error: "Checkout is not available right now." });
   }
 
   try {
-    const customerId = await getOrCreateStripeCustomer(user);
+    const { data: row, error: fetchError } = await supabase
+      .from("user_subscriptions")
+      .select("stripe_customer_id, stripe_subscription_id, status")
+      .eq("user_id", user.id)
+      .maybeSingle();
+    if (fetchError) throw fetchError;
+
+    if (hasActiveSubscription(row)) {
+      return json(409, {
+        error: "You already have a subscription. Use “Manage billing” to change your plan.",
+      });
+    }
+
+    const customerId = await getOrCreateStripeCustomer(user, row);
 
     const session = await stripe.checkout.sessions.create({
       mode: "subscription",
@@ -91,17 +102,10 @@ exports.handler = async (event) => {
       cancel_url: `${appUrl}/profile?canceled=1`,
     });
 
-    return {
-      statusCode: 200,
-      headers: { ...HEADERS, "Content-Type": "application/json" },
-      body: JSON.stringify({ url: session.url }),
-    };
+    return json(200, { url: session.url });
   } catch (err) {
-    console.error("[create-checkout]", err);
-    return {
-      statusCode: 500,
-      headers: HEADERS,
-      body: JSON.stringify({ error: err.message || "Checkout failed" }),
-    };
+    return serverError(err, { fn: "create-checkout", userId: user.id });
   }
 };
+
+exports.hasActiveSubscription = hasActiveSubscription;

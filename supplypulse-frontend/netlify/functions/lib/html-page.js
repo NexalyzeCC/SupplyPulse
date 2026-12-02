@@ -18,6 +18,12 @@ function page(statusCode, title, bodyHtml) {
       "Cache-Control": "no-store",
       "Referrer-Policy": "no-referrer", // keep tokens out of Referer headers
       "X-Frame-Options": "DENY",
+      "X-Content-Type-Options": "nosniff",
+      // No scripts at all on these pages; inline styles only; the form may
+      // only post back to this site.
+      "Content-Security-Policy":
+        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; " +
+        "frame-ancestors 'none'; base-uri 'none'",
     },
     body: `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">

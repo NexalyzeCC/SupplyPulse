@@ -12,6 +12,8 @@
 const { createClient } = require("@supabase/supabase-js");
 const { verifyUser } = require("./lib/auth");
 const { HEADERS, preflight } = require("./lib/cors");
+const { enforceRateLimit, LIMITS } = require("./lib/rate-limit");
+const { parseJsonBody } = require("./lib/http");
 const { captureError } = require("./lib/sentry");
 const { DIGEST_OPTIONS, dailyAllowed, digestFrequency } = require("./lib/digest");
 const { effectiveTier } = require("./suppliers");
@@ -49,6 +51,9 @@ exports.handler = async (event) => {
   const { user, error: authError } = await verifyUser(event);
   if (!user) return json(401, { error: authError ?? "Unauthorized" });
 
+  const limited = await enforceRateLimit(`u:${user.id}:email-preferences`, LIMITS.default);
+  if (limited) return limited;
+
   const supabase = getServiceClient();
 
   try {
@@ -66,9 +71,9 @@ exports.handler = async (event) => {
     }
 
     if (event.httpMethod === "PUT") {
-      let body;
-      try { body = JSON.parse(event.body || "{}"); }
-      catch { return json(400, { error: "Invalid JSON body" }); }
+      const parsed = parseJsonBody(event);
+      if (parsed.response) return parsed.response;
+      const body = parsed.data ?? {};
 
       const digest = body.digest;
       if (!DIGEST_OPTIONS.has(digest)) {

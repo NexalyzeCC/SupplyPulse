@@ -22,6 +22,24 @@
   directory    = "netlify/functions"
   node_bundler = "esbuild"
 
+# Security headers for function responses (pages get theirs from next.config.ts
+# and proxy.ts). Function handlers add CORS/no-store themselves via lib/cors.js.
+[[headers]]
+  for = "/.netlify/functions/*"
+  [headers.values]
+    X-Content-Type-Options    = "nosniff"
+    X-Frame-Options           = "DENY"
+    Referrer-Policy           = "no-referrer"
+    Strict-Transport-Security = "max-age=63072000; includeSubDomains; preload"
+
+[[headers]]
+  for = "/api/*"
+  [headers.values]
+    X-Content-Type-Options    = "nosniff"
+    X-Frame-Options           = "DENY"
+    Referrer-Policy           = "no-referrer"
+    Strict-Transport-Security = "max-age=63072000; includeSubDomains; preload"
+
 [[redirects]]
   from   = "/api/*"
   to     = "/.netlify/functions/:splat"

@@ -1,9 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { getPublicSiteOrigin } from "@/lib/site-origin";
 import { authErrorMessage } from "@/lib/auth-errors";
+import Turnstile, {
+  CAPTCHA_REQUIRED_MESSAGE,
+  captchaEnabled,
+  type TurnstileHandle,
+} from "@/components/auth/Turnstile";
 
 const COOLDOWN_SECONDS = 60;
 
@@ -11,6 +16,8 @@ export default function ResendConfirmationButton({ email }: { email: string }) {
   const [cooldown, setCooldown] = useState(0);
   const [sending, setSending] = useState(false);
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const captchaRef = useRef<TurnstileHandle>(null);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -20,6 +27,10 @@ export default function ResendConfirmationButton({ email }: { email: string }) {
 
   async function resend() {
     if (!email || sending || cooldown > 0) return;
+    if (captchaEnabled && !captchaToken) {
+      setStatus({ ok: false, text: CAPTCHA_REQUIRED_MESSAGE });
+      return;
+    }
     setSending(true);
     setStatus(null);
 
@@ -28,8 +39,12 @@ export default function ResendConfirmationButton({ email }: { email: string }) {
     const { error } = await supabase.auth.resend({
       type: "signup",
       email,
-      options: { emailRedirectTo: `${origin}/callback` },
+      options: {
+        emailRedirectTo: `${origin}/callback`,
+        captchaToken: captchaToken ?? undefined,
+      },
     });
+    captchaRef.current?.reset(); // tokens are single-use
 
     setSending(false);
     if (error) {
@@ -42,6 +57,7 @@ export default function ResendConfirmationButton({ email }: { email: string }) {
 
   return (
     <div className="mt-4 space-y-2">
+      <Turnstile ref={captchaRef} onToken={setCaptchaToken} />
       <button
         type="button"
         onClick={resend}

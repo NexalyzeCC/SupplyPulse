@@ -24,6 +24,7 @@ async function enqueueScans(eligible) {
   const rows = eligible.map((s) => ({
     supplier_id: s.id,
     user_id:     s.user_id,
+    source:      "scheduled", // not counted against the user's manual-scan cap
   }));
 
   // Chunked so one oversized cron run can't blow the statement limit.

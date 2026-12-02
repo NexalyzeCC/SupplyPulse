@@ -52,7 +52,7 @@ export const PLANS: Record<Tier, PlanMeta> = {
       "Daily automated scans",
       "Email + Slack alerts",
       "Score trajectory + signals feed",
-      "Manual on-demand scans",
+      "On-demand scans (up to 50/day)",
     ],
   },
   enterprise: {
@@ -65,7 +65,7 @@ export const PLANS: Record<Tier, PlanMeta> = {
     features: [
       "Unlimited suppliers",
       "Daily automated scans",
-      "Unlimited on-demand scans",
+      "On-demand scans (fair use, 500/day)",
       "Email + Slack alerts",
       "Priority support",
     ],

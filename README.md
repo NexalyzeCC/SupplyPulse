@@ -60,6 +60,8 @@ Create **`supplypulse-frontend/.env.local`** (never commit real secrets).
 | `EMAIL_FROM` | Default sender for app emails (welcome, verification, digest, billing) |
 | `EMAIL_TOKEN_SECRET` | ≥32-char secret that signs unsubscribe/verification links |
 | `EMAIL_DAILY_BUDGET` | Daily send cap (default 100 = Resend free tier); digests pause near it |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Cloudflare Turnstile site key for the CAPTCHA on signup/login/password reset. Unset = no widget (local dev). Test key: `1x00000000000000000000AA`. The matching secret goes in Supabase → Auth → Bot and Abuse Protection |
+| `NEXT_PUBLIC_CSP_REPORT_ONLY` | Optional. `true` sends the Content-Security-Policy as report-only (for trying it on a deploy preview). Remove to enforce |
 
 **Required for Netlify Functions** (local: `.env` in repo root **or** `netlify dev`/`netlify env`; production: Netlify UI)
 
@@ -70,6 +72,7 @@ Create **`supplypulse-frontend/.env.local`** (never commit real secrets).
 | `APP_URL` | Site origin for CORS/checkout return URLs (`https://...`) |
 | `URL` | Netlify provides this automatically; used by scheduled scans to call functions |
 | `SCHEDULED_SECRET` | Shared secret header for invoking `score-supplier` from `scheduled-scan` |
+| `RATE_LIMIT_DISABLED` | Never set in production. `1` skips the database rate limiter (unit tests only) |
 
 **Billing (Stripe)**
 
@@ -83,7 +86,9 @@ Create **`supplypulse-frontend/.env.local`** (never commit real secrets).
 
 | Variable | Description |
 |----------|-------------|
-| `OPENAI_API_KEY` | Required for synthesis / extraction in the scoring agent |
+| `LLM_PROVIDER` | `openai` (default) or `gemini` |
+| `OPENAI_API_KEY` | Required when `LLM_PROVIDER=openai` |
+| `GEMINI_API_KEY` | Required when `LLM_PROVIDER=gemini`. Models: `GEMINI_MODEL` / `GEMINI_MODEL_FAST` (optional) |
 | `TAVILY_API_KEY` | Optional search provider |
 | `SERPER_API_KEY` | Optional Google search |
 
@@ -133,6 +138,10 @@ This wires the Next app from `supplypulse-frontend`, functions, environment, and
 | `npm run build` | Production build |
 | `npm run start` | Start production server locally after `npm run build` |
 | `npm run lint` | ESLint |
+| `npm run typecheck` | TypeScript, no emit |
+| `npm test` | Unit tests (vitest) |
+| `npm run test:rls` | Row-level-security tests against a local Supabase (`npx supabase start`; needs `RLS_TEST_SUPABASE_URL`, `RLS_TEST_ANON_KEY`, `RLS_TEST_SERVICE_ROLE_KEY`) |
+| `node scripts/check-bundle-secrets.js` | After a build: fails if a secret leaked into the browser bundle |
 
 ---
 
@@ -147,10 +156,23 @@ This wires the Next app from `supplypulse-frontend`, functions, environment, and
 
 ## Architecture overview
 
-- **Auth:** Supabase Auth with SSR via [`@supabase/ssr`](https://supabase.com/docs/guides/auth/server-side/nextjs); session-sensitive routing in [`supplypulse-frontend/middleware.ts`](supplypulse-frontend/middleware.ts).
-- **Data:** PostgreSQL via Supabase; serverless handlers use the **service role** client for privileged operations.
+- **Auth:** Supabase Auth with SSR via [`@supabase/ssr`](https://supabase.com/docs/guides/auth/server-side/nextjs); route protection and the per-request CSP nonce in [`supplypulse-frontend/src/proxy.ts`](supplypulse-frontend/src/proxy.ts).
+- **Data:** PostgreSQL via Supabase. Signed-in users can only **read** their own rows (RLS, migration `0008`); every write goes through a serverless handler using the **service role** client, which enforces ownership, plan limits and input validation.
+- **Security:** see [Security](#security) below.
 - **Scoring:** `score-supplier` runs an agent loop (search tools + OpenAI), persists scores/signals, and can trigger **`sendAlert`** (Resend + per-supplier Slack webhook URL stored in DB).
 - **Stripe:** Checkout, billing portal, and webhook handlers update subscription tier in Supabase.
+
+---
+
+## Security
+
+- **Database:** users can only read their own rows; anon has no table access; internal functions are service-role only (`supabase/migrations/0008_security_lockdown.sql`, tested by `tests/rls.test.js`).
+- **API:** request bodies validated with zod (`lib/schemas.js`, 16 KB cap); generic 500s (`lib/http.js` `serverError`); per-user / per-IP rate limits (`lib/rate-limit.js`); CORS limited to `APP_URL`.
+- **Cost controls:** manual scans — Free: first scan of a new supplier only; paid: daily caps (`MANUAL_SCAN_LIMITS` in `suppliers.js`). `forceRefresh` is scheduler-only.
+- **Outbound requests:** Slack webhooks must be `https://hooks.slack.com/services/…` (API, DB constraint, and re-checked before sending).
+- **Browser:** nonce-based CSP (`src/lib/csp.ts`), HSTS, frame blocking and other headers (`next.config.ts`, `netlify.toml`); Turnstile CAPTCHA on auth forms.
+- **CI:** `npm audit`, bundle secret scan, RLS tests, gitleaks, CodeQL, Dependabot; ZAP baseline scan on demand (`.github/workflows/zap.yml`).
+- Report vulnerabilities to the contact in [`/.well-known/security.txt`](supplypulse-frontend/public/.well-known/security.txt).
 
 ---
 

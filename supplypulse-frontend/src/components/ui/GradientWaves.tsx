@@ -356,10 +356,12 @@ export default function GradientWaves({
     dpr: Math.max(0.5, dpr)
   };
   const settingsRef = useRef(settings);
-  settingsRef.current = settings;
   const wakeRef = useRef<(() => void) | null>(null);
 
+  // Refs may not be written during render (react-hooks/refs); sync after
+  // each render, then wake the render loop so it picks up the new values.
   useEffect(() => {
+    settingsRef.current = settings;
     wakeRef.current?.();
   });
 

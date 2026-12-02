@@ -1,5 +1,9 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { getSupabaseAnonKey, getSupabaseUrl } from "@/lib/supabase/env";
+import { buildCsp, createNonce, CSP_RESPONSE_HEADER } from "@/lib/csp";
+
+// The single auth gate (Next 16 renamed middleware.ts → proxy.ts).
 
 // Routes that require authentication
 const PROTECTED_PREFIXES = ["/dashboard", "/suppliers", "/alerts", "/profile"];
@@ -24,38 +28,50 @@ function isProtected(pathname: string): boolean {
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
+  // Per-request nonce. Next.js reads it from the request's CSP header and
+  // stamps it on its own scripts during rendering.
+  const nonce = createNonce();
+  const csp = buildCsp(nonce);
+
+  /** Pass the request on with the nonce headers (re-read so rotated cookies are included). */
+  function forward() {
+    const headers = new Headers(request.headers);
+    headers.set("x-nonce", nonce);
+    headers.set("Content-Security-Policy", csp);
+    return NextResponse.next({ request: { headers } });
+  }
+
+  function withCsp<T extends NextResponse>(res: T): T {
+    res.headers.set(CSP_RESPONSE_HEADER, csp);
+    return res;
+  }
+
   // Pass through all public routes immediately — no session work needed
   if (PUBLIC_ROUTES.has(pathname)) {
-    return NextResponse.next();
+    return withCsp(forward());
   }
 
   // Build a mutable response so the Supabase client can set/rotate cookies
-  let response = NextResponse.next({
-    request: { headers: request.headers },
-  });
+  let response = forward();
 
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll() {
-          return request.cookies.getAll();
-        },
-        setAll(cookiesToSet) {
-          // Write cookies onto the request so server components see them…
-          cookiesToSet.forEach(({ name, value }) =>
-            request.cookies.set(name, value),
-          );
-          // …and onto the response so the browser persists the rotation
-          response = NextResponse.next({ request });
-          cookiesToSet.forEach(({ name, value, options }) =>
-            response.cookies.set(name, value, options),
-          );
-        },
+  const supabase = createServerClient(getSupabaseUrl(), getSupabaseAnonKey(), {
+    cookies: {
+      getAll() {
+        return request.cookies.getAll();
+      },
+      setAll(cookiesToSet) {
+        // Write cookies onto the request so server components see them…
+        cookiesToSet.forEach(({ name, value }) =>
+          request.cookies.set(name, value),
+        );
+        // …and onto the response so the browser persists the rotation
+        response = forward();
+        cookiesToSet.forEach(({ name, value, options }) =>
+          response.cookies.set(name, value, options),
+        );
       },
     },
-  );
+  });
 
   // IMPORTANT: Do not add any logic between createServerClient and
   // getUser(). A subtle bug can make it hard to debug issues with
@@ -74,11 +90,11 @@ export async function proxy(request: NextRequest) {
     loginUrl.pathname = "/login";
     // Preserve the intended destination so we can redirect back after login
     loginUrl.searchParams.set("redirectTo", pathname);
-    return NextResponse.redirect(loginUrl);
+    return withCsp(NextResponse.redirect(loginUrl));
   }
 
   // Return the (potentially cookie-updated) response
-  return response;
+  return withCsp(response);
 }
 
 export const config = {

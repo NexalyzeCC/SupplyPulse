@@ -212,10 +212,15 @@ token_verifications = 30
 web3 = 30
 
 # Configure one of the supported captcha providers: `hcaptcha`, `turnstile`.
+# Cloudflare Turnstile (src/components/auth/Turnstile.tsx). For local testing,
+# uncomment and use Cloudflare's always-pass test keys:
+#   secret   1x0000000000000000000000000000000AA   (here)
+#   site key 1x00000000000000000000AA              (NEXT_PUBLIC_TURNSTILE_SITE_KEY)
+# Hosted project: Dashboard → Authentication → Bot and Abuse Protection.
 # [auth.captcha]
 # enabled = true
-# provider = "hcaptcha"
-# secret = ""
+# provider = "turnstile"
+# secret = "env(SUPABASE_AUTH_CAPTCHA_SECRET)"
 
 [auth.email]
 # Allow/disallow new user signups via email to your project.

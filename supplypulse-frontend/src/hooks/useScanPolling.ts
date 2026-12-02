@@ -153,6 +153,25 @@ async function runPollLoop(
 
 // ─── Hook ─────────────────────────────────────────────────────────────────────
 
+/** Turns a failed score-supplier response into a message for the user. */
+async function scanStartError(res: Response): Promise<string> {
+  const body = (await res.json().catch(() => ({}))) as {
+    error?: string;
+    limit?: number;
+  };
+
+  if (body.error === "upgrade_required") {
+    return "Free plans scan automatically every Monday. Upgrade to scan on demand.";
+  }
+  if (body.error === "scan_limit_reached") {
+    return `You've reached today's limit of ${body.limit ?? "your"} manual scans. Try again tomorrow.`;
+  }
+  if (res.status === 429) {
+    return "Too many requests. Please wait a moment and try again.";
+  }
+  return body.error ?? `Failed to start scan (HTTP ${res.status}).`;
+}
+
 async function getAccessToken(): Promise<string | null> {
   try {
     const supabase = createClient();
@@ -244,11 +263,7 @@ export function useScanPolling(supplierId: string): UseScanPollingReturn {
       });
 
       if (!res.ok) {
-        const text = await res.text().catch(() => "");
-        setState({
-          kind:    "error",
-          message: text || `Failed to start scan (HTTP ${res.status}).`,
-        });
+        setState({ kind: "error", message: await scanStartError(res) });
         return;
       }
 

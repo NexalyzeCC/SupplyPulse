@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { Eye, EyeOff } from "lucide-react";
 import { AUTH_TEXT_INPUT_CLASS } from "@/lib/auth-field-classes";
@@ -10,6 +10,11 @@ import { getPublicSiteOrigin } from "@/lib/site-origin";
 import { createClient } from "@/lib/supabase/client";
 import PasswordStrengthMeter from "@/components/auth/PasswordStrengthMeter";
 import ResendConfirmationButton from "@/components/auth/ResendConfirmationButton";
+import Turnstile, {
+  CAPTCHA_REQUIRED_MESSAGE,
+  captchaEnabled,
+  type TurnstileHandle,
+} from "@/components/auth/Turnstile";
 
 export default function SignupPage() {
   const [email, setEmail] = useState("");
@@ -21,6 +26,8 @@ export default function SignupPage() {
   const [submitted, setSubmitted] = useState(false);
   const [alreadyRegistered, setAlreadyRegistered] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const captchaRef = useRef<TurnstileHandle>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -37,6 +44,11 @@ export default function SignupPage() {
       return;
     }
 
+    if (captchaEnabled && !captchaToken) {
+      setError(CAPTCHA_REQUIRED_MESSAGE);
+      return;
+    }
+
     setLoading(true);
     const supabase = createClient();
     const siteOrigin = getPublicSiteOrigin() || window.location.origin;
@@ -46,8 +58,10 @@ export default function SignupPage() {
       options: {
         // Default templates use this (PKCE). Custom templates link to /confirm.
         emailRedirectTo: `${siteOrigin}/callback`,
+        captchaToken: captchaToken ?? undefined,
       },
     });
+    captchaRef.current?.reset(); // tokens are single-use
 
     if (error) {
       setError(authErrorMessage(error));
@@ -207,6 +221,8 @@ export default function SignupPage() {
               </button>
             </div>
           </div>
+
+          <Turnstile ref={captchaRef} onToken={setCaptchaToken} />
 
           {error && (
             <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-600 dark:border-red-900/50 dark:bg-red-950/35 dark:text-red-300">

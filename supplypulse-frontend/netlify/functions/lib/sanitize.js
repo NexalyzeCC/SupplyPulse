@@ -39,4 +39,34 @@ function sanitizeUrl(url) {
   }
 }
 
-module.exports = { sanitizeText, sanitizeSupplierName, sanitizeUrl };
+// Matches the CHECK constraints in migration 0008.
+const SLACK_WEBHOOK_RE = /^https:\/\/hooks\.slack\.com\/services\/[A-Za-z0-9/_-]+$/;
+
+/**
+ * Slack incoming-webhook URLs only. Our servers POST to this URL, so any
+ * other host (internal IPs, cloud metadata, arbitrary sites) would be SSRF.
+ * @returns {string|null}
+ */
+function sanitizeSlackWebhook(url) {
+  if (typeof url !== "string") return null;
+  const trimmed = url.trim();
+  if (trimmed.length > 500) return null;
+  let u;
+  try {
+    u = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:" || u.hostname !== "hooks.slack.com") return null;
+  if (u.port || u.username || u.password || u.search || u.hash) return null;
+  const clean = `https://hooks.slack.com${u.pathname}`;
+  return SLACK_WEBHOOK_RE.test(clean) ? clean : null;
+}
+
+module.exports = {
+  sanitizeText,
+  sanitizeSupplierName,
+  sanitizeUrl,
+  sanitizeSlackWebhook,
+  SLACK_WEBHOOK_RE,
+};

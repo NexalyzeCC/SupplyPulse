@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useState } from "react";
+import { Suspense, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Eye, EyeOff } from "lucide-react";
@@ -9,6 +9,11 @@ import { AUTH_REDIRECT_ERRORS, authErrorMessage } from "@/lib/auth-errors";
 import { safeNextPath } from "@/lib/safe-redirect";
 import { createClient } from "@/lib/supabase/client";
 import ResendConfirmationButton from "@/components/auth/ResendConfirmationButton";
+import Turnstile, {
+  CAPTCHA_REQUIRED_MESSAGE,
+  captchaEnabled,
+  type TurnstileHandle,
+} from "@/components/auth/Turnstile";
 
 function LoginForm() {
   const router = useRouter();
@@ -22,18 +27,28 @@ function LoginForm() {
   const [error, setError] = useState<string | null>(linkError);
   const [unconfirmed, setUnconfirmed] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const captchaRef = useRef<TurnstileHandle>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setUnconfirmed(false);
+
+    if (captchaEnabled && !captchaToken) {
+      setError(CAPTCHA_REQUIRED_MESSAGE);
+      return;
+    }
+
     setLoading(true);
 
     const supabase = createClient();
     const { error } = await supabase.auth.signInWithPassword({
       email: email.trim(),
       password,
+      options: { captchaToken: captchaToken ?? undefined },
     });
+    captchaRef.current?.reset(); // tokens are single-use
 
     if (error) {
       setError(authErrorMessage(error));
@@ -102,6 +117,8 @@ function LoginForm() {
               </button>
             </div>
           </div>
+
+          <Turnstile ref={captchaRef} onToken={setCaptchaToken} />
 
           {error && (
             <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-600 dark:border-red-900/50 dark:bg-red-950/35 dark:text-red-300">

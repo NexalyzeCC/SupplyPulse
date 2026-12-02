@@ -16,6 +16,8 @@ const { verifyToken, appUrl } = require("./lib/email");
 const { esc } = require("./lib/email-layout");
 const { page, p, postButton, formParams } = require("./lib/html-page");
 const { captureError } = require("./lib/sentry");
+const { enforceRateLimit, LIMITS } = require("./lib/rate-limit");
+const { clientIp } = require("./lib/http");
 
 function getServiceClient() {
   return createClient(
@@ -41,6 +43,10 @@ exports.handler = async (event) => {
   if (method !== "GET" && method !== "POST") {
     return { statusCode: 405, body: "Method Not Allowed" };
   }
+
+  // Public link endpoint: limit per IP so tokens can't be brute-forced.
+  const limited = await enforceRateLimit(`ip:${clientIp(event)}:email-unsubscribe`, LIMITS.publicLink);
+  if (limited) return limited;
 
   try {
     const token =

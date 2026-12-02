@@ -12,6 +12,7 @@
 const { createClient } = require("@supabase/supabase-js");
 const { verifyUser } = require("./lib/auth");
 const { HEADERS, preflight } = require("./lib/cors");
+const { enforceRateLimit, LIMITS } = require("./lib/rate-limit");
 const { stripe } = require("./lib/stripe-client");
 const { sendEmail } = require("./lib/email");
 const { accountDeletedEmail } = require("./lib/email-templates");
@@ -68,6 +69,9 @@ exports.handler = async (event) => {
 
   const { user, error: authError } = await verifyUser(event);
   if (!user) return json(401, { error: authError ?? "Unauthorized" });
+
+  const limited = await enforceRateLimit(`u:${user.id}:delete-account`, LIMITS.deleteAccount);
+  if (limited) return limited;
 
   const email = user.email;
 

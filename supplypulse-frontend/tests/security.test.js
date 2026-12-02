@@ -1,0 +1,207 @@
+import { describe, it, expect, afterEach } from "vitest";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const { sanitizeSlackWebhook } = require("../netlify/functions/lib/sanitize");
+const { safeEqual, hasScheduledSecret } = require("../netlify/functions/lib/secrets");
+const { parseJsonBody, isUuid, serverError, clientIp } = require("../netlify/functions/lib/http");
+const { buildHeaders } = require("../netlify/functions/lib/cors");
+const { SupplierCreate, SupplierUpdate, RecipientCreate } = require("../netlify/functions/lib/schemas");
+const { manualScanDecision } = require("../netlify/functions/score-supplier");
+const { hasActiveSubscription } = require("../netlify/functions/create-checkout");
+const { MANUAL_SCAN_LIMITS } = require("../netlify/functions/suppliers");
+
+const ID = "3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b";
+const SLACK = "https://hooks.slack.com/services/T000/B000/XXXXXXXX";
+
+const savedEnv = { ...process.env };
+afterEach(() => {
+  for (const k of ["APP_URL", "SCHEDULED_SECRET"]) {
+    if (savedEnv[k] === undefined) delete process.env[k];
+    else process.env[k] = savedEnv[k];
+  }
+});
+
+// ─── SSRF: Slack webhook allowlist ───────────────────────────────────────────
+
+describe("sanitizeSlackWebhook", () => {
+  it("accepts Slack incoming-webhook URLs", () => {
+    expect(sanitizeSlackWebhook(SLACK)).toBe(SLACK);
+    expect(sanitizeSlackWebhook(`  ${SLACK}  `)).toBe(SLACK);
+  });
+
+  it.each([
+    ["internal metadata IP", "http://169.254.169.254/latest/meta-data"],
+    ["localhost", "https://localhost/services/x"],
+    ["other host", "https://example.com/services/T/B/X"],
+    ["look-alike host", "https://hooks.slack.com.evil.com/services/T/B/X"],
+    ["subdomain trick", "https://evil.com/hooks.slack.com/services/T"],
+    ["plain http", "http://hooks.slack.com/services/T/B/X"],
+    ["custom port", "https://hooks.slack.com:8443/services/T/B/X"],
+    ["credentials", "https://user:pw@hooks.slack.com/services/T/B/X"],
+    ["query string", `${SLACK}?redirect=https://evil.com`],
+    ["wrong path", "https://hooks.slack.com/workflows/T/B/X"],
+    ["javascript scheme", "javascript:alert(1)"],
+    ["not a string", 42],
+    ["too long", `${SLACK}${"a".repeat(600)}`],
+  ])("rejects %s", (_label, url) => {
+    expect(sanitizeSlackWebhook(url)).toBeNull();
+  });
+});
+
+// ─── Secrets ─────────────────────────────────────────────────────────────────
+
+describe("safeEqual / hasScheduledSecret", () => {
+  it("compares strings without short-circuiting on length", () => {
+    expect(safeEqual("abc", "abc")).toBe(true);
+    expect(safeEqual("abc", "abd")).toBe(false);
+    expect(safeEqual("abc", "abcd")).toBe(false);
+    expect(safeEqual("abc", undefined)).toBe(false);
+  });
+
+  it("only trusts the configured scheduled secret", () => {
+    delete process.env.SCHEDULED_SECRET;
+    expect(hasScheduledSecret({ headers: { "x-scheduled-secret": "" } })).toBe(false);
+
+    process.env.SCHEDULED_SECRET = "s3cret-value";
+    expect(hasScheduledSecret({ headers: { "x-scheduled-secret": "s3cret-value" } })).toBe(true);
+    expect(hasScheduledSecret({ headers: { "X-Scheduled-Secret": "s3cret-value" } })).toBe(true);
+    expect(hasScheduledSecret({ headers: { "x-scheduled-secret": "wrong" } })).toBe(false);
+    expect(hasScheduledSecret({ headers: {} })).toBe(false);
+  });
+});
+
+// ─── Request parsing ─────────────────────────────────────────────────────────
+
+describe("parseJsonBody", () => {
+  it("rejects invalid JSON", () => {
+    expect(parseJsonBody({ body: "{nope" }).response.statusCode).toBe(400);
+  });
+
+  it("rejects oversized bodies with 413", () => {
+    const body = JSON.stringify({ name: "x".repeat(20_000) });
+    expect(parseJsonBody({ body }).response.statusCode).toBe(413);
+  });
+
+  it("decodes base64 bodies", () => {
+    const body = Buffer.from(JSON.stringify({ a: 1 })).toString("base64");
+    expect(parseJsonBody({ body, isBase64Encoded: true }).data).toEqual({ a: 1 });
+  });
+
+  it("validates against a schema and reports the first issue", () => {
+    const res = parseJsonBody({ body: JSON.stringify({ name: "" }) }, SupplierCreate);
+    expect(res.response.statusCode).toBe(400);
+    expect(JSON.parse(res.response.body).error).toMatch(/^name:/);
+  });
+
+  it("strips fields the client must never set", () => {
+    const res = parseJsonBody(
+      { body: JSON.stringify({ name: "Acme", user_id: "someone-else", id: ID }) },
+      SupplierCreate,
+    );
+    expect(res.data).toEqual({ name: "Acme" });
+
+    const rec = RecipientCreate.parse({
+      channel: "email", destination: "a@b.co", verified_at: "2026-01-01", user_id: "x",
+    });
+    expect(rec).toEqual({ channel: "email", destination: "a@b.co" });
+  });
+
+  it("requires a valid supplier id on update", () => {
+    expect(SupplierUpdate.safeParse({ supplierId: "1 OR 1=1" }).success).toBe(false);
+    expect(SupplierUpdate.safeParse({ supplierId: ID, alert_threshold: 101 }).success).toBe(false);
+    expect(SupplierUpdate.safeParse({ supplierId: ID, alert_threshold: 50 }).success).toBe(true);
+  });
+});
+
+describe("isUuid", () => {
+  it("accepts UUIDs only", () => {
+    expect(isUuid(ID)).toBe(true);
+    expect(isUuid("not-a-uuid")).toBe(false);
+    expect(isUuid(`${ID},id.neq.x`)).toBe(false);
+    expect(isUuid(undefined)).toBe(false);
+  });
+});
+
+// ─── Error responses ─────────────────────────────────────────────────────────
+
+describe("serverError", () => {
+  it("never sends internal error text to the client", () => {
+    const res = serverError(new Error('relation "secret_table" does not exist'), { fn: "test" });
+    expect(res.statusCode).toBe(500);
+    expect(res.body).not.toContain("secret_table");
+    expect(JSON.parse(res.body).error).toBe("Something went wrong. Please try again.");
+  });
+});
+
+describe("clientIp", () => {
+  it("prefers Netlify's connection IP, then the first forwarded hop", () => {
+    expect(clientIp({ headers: { "x-nf-client-connection-ip": "1.2.3.4" } })).toBe("1.2.3.4");
+    expect(clientIp({ headers: { "x-forwarded-for": "5.6.7.8, 10.0.0.1" } })).toBe("5.6.7.8");
+    expect(clientIp({ headers: {} })).toBe("unknown");
+  });
+});
+
+// ─── CORS ────────────────────────────────────────────────────────────────────
+
+describe("CORS headers", () => {
+  it("allows only APP_URL's origin", () => {
+    process.env.APP_URL = "https://supplypulse.online/some/path";
+    expect(buildHeaders()["Access-Control-Allow-Origin"]).toBe("https://supplypulse.online");
+  });
+
+  it("never falls back to *", () => {
+    delete process.env.APP_URL;
+    const h = buildHeaders();
+    expect(h["Access-Control-Allow-Origin"]).toBeUndefined();
+    expect(Object.values(h)).not.toContain("*");
+  });
+
+  it("does not let browsers send the scheduler secret header", () => {
+    expect(buildHeaders()["Access-Control-Allow-Headers"]).not.toMatch(/scheduled/i);
+  });
+});
+
+// ─── Scan cost controls ──────────────────────────────────────────────────────
+
+describe("manualScanDecision", () => {
+  it("lets Free users scan a never-scored supplier", () => {
+    expect(manualScanDecision({ tier: "starter", hasScore: false, manualJobsLast24h: 0 }))
+      .toEqual({ allowed: true });
+  });
+
+  it("asks Free users to upgrade to rescan", () => {
+    expect(manualScanDecision({ tier: "starter", hasScore: true, manualJobsLast24h: 0 }))
+      .toMatchObject({ allowed: false, status: 403, error: "upgrade_required" });
+  });
+
+  it("caps Free first scans so delete-and-re-add can't loop", () => {
+    const n = MANUAL_SCAN_LIMITS.starter;
+    expect(manualScanDecision({ tier: "starter", hasScore: false, manualJobsLast24h: n }))
+      .toMatchObject({ allowed: false, status: 429 });
+  });
+
+  it("enforces the daily cap on paid plans", () => {
+    const pro = MANUAL_SCAN_LIMITS.pro;
+    expect(manualScanDecision({ tier: "pro", hasScore: true, manualJobsLast24h: pro - 1 }).allowed).toBe(true);
+    expect(manualScanDecision({ tier: "pro", hasScore: true, manualJobsLast24h: pro }))
+      .toEqual({ allowed: false, status: 429, error: "scan_limit_reached", limit: pro });
+    expect(manualScanDecision({ tier: "enterprise", hasScore: true, manualJobsLast24h: pro }).allowed).toBe(true);
+  });
+
+  it("treats unknown tiers like Free", () => {
+    expect(manualScanDecision({ tier: "mystery", hasScore: true, manualJobsLast24h: 0 }))
+      .toMatchObject({ allowed: false, error: "upgrade_required" });
+    expect(manualScanDecision({ tier: "__proto__", hasScore: true, manualJobsLast24h: 0 }).allowed).toBe(false);
+  });
+});
+
+describe("hasActiveSubscription", () => {
+  it("blocks a second checkout only for live subscriptions", () => {
+    expect(hasActiveSubscription({ stripe_subscription_id: "sub_1", status: "active" })).toBe(true);
+    expect(hasActiveSubscription({ stripe_subscription_id: "sub_1", status: "past_due" })).toBe(true);
+    expect(hasActiveSubscription({ stripe_subscription_id: null, status: "active" })).toBe(false);
+    expect(hasActiveSubscription({ stripe_subscription_id: "sub_1", status: "canceled" })).toBe(false);
+    expect(hasActiveSubscription(null)).toBe(false);
+  });
+});
