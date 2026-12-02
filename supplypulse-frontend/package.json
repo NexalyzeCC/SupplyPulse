@@ -17,7 +17,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@netlify/functions": "^5.2.1",
+    "@netlify/functions": "^6.1.2",
     "@sentry/node": "^11.22.0",
     "@stripe/stripe-js": "^9.5.0",
     "@supabase/ssr": "^0.10.3",
