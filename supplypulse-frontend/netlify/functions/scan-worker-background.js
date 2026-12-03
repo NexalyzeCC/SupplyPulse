@@ -42,21 +42,37 @@ async function claimJob(supabase) {
   return Array.isArray(data) ? data[0] ?? null : data ?? null;
 }
 
+/**
+ * Spend accumulates across attempts: a failed attempt still paid for its
+ * searches and model calls, and margins must include that.
+ */
+function accumulatedCost(job, attemptCostUsd) {
+  const prior = Number(job.cost_usd ?? 0) || 0;
+  const now   = Number(attemptCostUsd ?? 0) || 0;
+  return Math.round((prior + now) * 100_000) / 100_000;
+}
+
+// Both updates are guarded by status='running': if the supplier was deleted
+// mid-run its job is already 'canceled' and must stay that way.
+
 async function completeJob(supabase, job, result) {
   await supabase
     .from("scan_jobs")
     .update({
       status:      "done",
+      outcome:     result.outcome ?? null,
       finished_at: new Date().toISOString(),
       score_id:    result.scoreId ?? null,
-      cost_usd:    result.costUsd ?? null,
+      cost_usd:    accumulatedCost(job, result.costUsd),
       error:       null,
     })
-    .eq("id", job.id);
+    .eq("id", job.id)
+    .eq("status", "running");
 }
 
 async function failJob(supabase, job, err) {
   const exhausted = job.attempts >= MAX_ATTEMPTS;
+  const cost_usd  = accumulatedCost(job, err.costUsd);
 
   await supabase
     .from("scan_jobs")
@@ -66,6 +82,7 @@ async function failJob(supabase, job, err) {
             status:      "failed",
             finished_at: new Date().toISOString(),
             error:       String(err.message ?? err).slice(0, 1000),
+            cost_usd,
           }
         : {
             // Back to the queue for another attempt.
@@ -73,9 +90,11 @@ async function failJob(supabase, job, err) {
             started_at:    null,
             scheduled_for: new Date(Date.now() + backoffMs(job.attempts)).toISOString(),
             error:         String(err.message ?? err).slice(0, 1000),
+            cost_usd,
           },
     )
-    .eq("id", job.id);
+    .eq("id", job.id)
+    .eq("status", "running");
 
   if (exhausted) {
     captureError(err, { fn: "scan-worker", jobId: job.id, supplierId: job.supplier_id });
@@ -98,11 +117,15 @@ exports.handler = async (event) => {
     if (!job) break;   // queue empty
 
     processed++;
-    console.log(`[scan-worker] Job ${job.id} — supplier ${job.supplier_id} (attempt ${job.attempts})`);
+    console.log(
+      `[scan-worker] Job ${job.id} — supplier ${job.supplier_id} ` +
+      `(${job.mode ?? "full"}, attempt ${job.attempts})`,
+    );
 
     try {
       const result = await runAgentLoop(job.supplier_id, {
         forceRefresh: job.force_refresh,
+        mode:         job.mode ?? "full",
       });
       await completeJob(supabase, job, result);
       succeeded++;
@@ -120,3 +143,5 @@ exports.handler = async (event) => {
 
   return { statusCode: 200, body: JSON.stringify({ processed, succeeded, failed }) };
 };
+
+exports.accumulatedCost = accumulatedCost;

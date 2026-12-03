@@ -19,6 +19,7 @@ import {
   getDirectionMeta,
   getCriticalityColor,
   formatDate,
+  scanStatusLabel,
   scoreDelta,
 } from "@/lib/utils";
 import type { Signal, SupplierScore } from "@/lib/types/types";
@@ -186,9 +187,11 @@ export default async function SupplierDetailPage({
               {/* Last scanned */}
               <p className="mt-2 flex items-center gap-1 text-xs text-slate-400 dark:text-slate-500">
                 <Clock className="h-3 w-3 shrink-0" />
-                {latestScore
-                  ? `Last scanned ${formatDate(latestScore.created_at)}`
-                  : "Never scanned — trigger a scan to generate a score"}
+                {scanStatusLabel({
+                  scoredAt: latestScore?.created_at,
+                  checkedAt: supplier.last_checked_at,
+                  fallback: "Never scanned — trigger a scan to generate a score",
+                })}
               </p>
             </div>
           </div>

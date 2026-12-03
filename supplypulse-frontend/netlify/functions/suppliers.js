@@ -35,18 +35,31 @@ const {
 const TIER_LIMITS = {
   starter:    3,
   pro:        25,
-  enterprise: Infinity,
+  // Capped: an unlimited plan has unlimited cost-to-serve. Larger accounts
+  // are handled by hand ("contact us").
+  enterprise: 150,
 };
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 /**
- * Manual "Scan now" jobs per user per rolling 24 h. Starter may only scan a
- * supplier that has never been scored (see score-supplier.js); the cap stops
- * a delete-and-re-add loop from turning that into unlimited scans.
+ * Manual "Scan now" jobs per user per rolling window (MANUAL_SCAN_WINDOW_MS).
+ * Starter may only scan a supplier that has never been scored (see
+ * score-supplier.js). Since migration 0009 scan_jobs survive supplier
+ * deletion, so deleting and re-adding suppliers still counts against these.
+ * Pro is 25/day (not 50): worst case ≈ 25 × $0.045 × 30 ≈ $34/month < $49.
  */
 const MANUAL_SCAN_LIMITS = {
   starter:    3,
-  pro:        50,
-  enterprise: 500,
+  pro:        25,
+  enterprise: 150,
+};
+
+/** Window the manual-scan cap is counted over. Free: 3 per week. */
+const MANUAL_SCAN_WINDOW_MS = {
+  starter:    7 * DAY_MS,
+  pro:        DAY_MS,
+  enterprise: DAY_MS,
 };
 
 const SLACK_ERROR =
@@ -293,3 +306,4 @@ exports.effectiveTier = effectiveTier;
 exports.checkSupplierLimit = checkSupplierLimit;
 exports.TIER_LIMITS = TIER_LIMITS;
 exports.MANUAL_SCAN_LIMITS = MANUAL_SCAN_LIMITS;
+exports.MANUAL_SCAN_WINDOW_MS = MANUAL_SCAN_WINDOW_MS;

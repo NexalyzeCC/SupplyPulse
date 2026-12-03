@@ -190,8 +190,8 @@ function SinglePointState({
         {tier}
       </span>
       <p className="max-w-[220px] text-center text-xs text-slate-500 dark:text-slate-400">
-        First scan recorded on {point.fullDate}. More data points will appear
-        after daily scans.
+        First scan recorded on {point.fullDate}. More data points appear with
+        each re-score — weekly, or sooner when material news appears.
       </p>
     </div>
   );

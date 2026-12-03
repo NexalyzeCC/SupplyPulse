@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import GradientWaves from "@/components/ui/GradientWaves";
+import SiteFooter from "@/components/layout/SiteFooter";
 
 // ─── Auth check ───────────────────────────────────────────────────────────────
 
@@ -36,7 +37,7 @@ const FEATURES = [
   {
     icon: BarChart3,
     title: "30/60/90-day trajectory",
-    body: "Daily scans build a score history. Spot a deteriorating trend days before it becomes a supply disruption — not after.",
+    body: "Weekly re-scores plus daily news checks on paid plans build a score history. Spot a deteriorating trend before it becomes a supply disruption — not after.",
     iconCls: "text-indigo-600 dark:text-indigo-400",
     bgCls: "bg-indigo-50 dark:bg-indigo-950/40",
   },
@@ -255,8 +256,8 @@ export default async function LandingPage() {
           <ul className="mt-8 flex flex-wrap justify-center gap-x-6 gap-y-2">
             {[
               "Free tier — 3 suppliers",
-              "Daily AI scans",
-              "Email + Slack alerts",
+              "Weekly AI re-scores",
+              "Email alerts",
               "No credit card needed",
             ].map((item) => (
               <li
@@ -272,39 +273,7 @@ export default async function LandingPage() {
       </section>
 
       {/* ── Footer ── */}
-      <footer className="border-t border-slate-800 bg-slate-950 px-6 py-8">
-        <div className="mx-auto flex max-w-5xl flex-col items-center justify-between gap-4 sm:flex-row">
-          <Link href="/" className="flex items-center shrink-0">
-            <Image
-              src="/supplypulse-logo-no-bg.png"
-              alt="SupplyPulse"
-              width={160}
-              height={48}
-              className="h-8 sm:h-9 w-auto object-contain opacity-90 hover:opacity-100 transition-opacity"
-            />
-          </Link>
-          <p className="text-xs text-slate-500 text-center sm:text-left max-w-md">
-            Risk scores are indicators only - not financial, legal, or investment
-            advice. Always validate with qualified professionals before acting.
-          </p>
-          <div className="flex flex-col items-center sm:items-end gap-1 text-xs shrink-0">
-            <p className="text-slate-600">
-              © {new Date().getFullYear()} SupplyPulse
-            </p>
-            <p className="text-slate-500">
-              Developed by{" "}
-              <a
-                href="https://nexalyze-web.vercel.app/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-slate-400 hover:text-white underline underline-offset-2 transition-colors"
-              >
-                Nexalyze
-              </a>
-            </p>
-          </div>
-        </div>
-      </footer>
+      <SiteFooter variant="dark" />
 
     </div>
   );

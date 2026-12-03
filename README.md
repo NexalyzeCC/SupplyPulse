@@ -91,6 +91,11 @@ Create **`supplypulse-frontend/.env.local`** (never commit real secrets).
 | `GEMINI_API_KEY` | Required when `LLM_PROVIDER=gemini`. Models: `GEMINI_MODEL` / `GEMINI_MODEL_FAST` (optional) |
 | `TAVILY_API_KEY` | Optional search provider |
 | `SERPER_API_KEY` | Optional Google search |
+| `OPENAI_MODEL_FAST` / `OPENAI_MODEL_SMART` | Optional. Extraction / scoring models (default `gpt-4o-mini` / `gpt-4o`). Run `node scripts/compare-models.js` before switching `OPENAI_MODEL_SMART` (e.g. to `gpt-5-mini`) |
+| `OPENAI_REASONING_EFFORT` | Optional. For gpt-5 / o-series models (default `low`) |
+| `TAVILY_SEARCH_DEPTH` | Optional. `basic` (default, 1 credit) or `advanced` (2 credits) |
+| `TAVILY_USD_PER_CREDIT` / `SERPER_USD_PER_QUERY` | Optional. Search prices used for `scan_jobs.cost_usd` (defaults 0.008 / 0.001) |
+| `SCAN_LIGHT_MODE` | Optional. `0` turns off daily light news checks and goes back to daily full scans for paid plans (rollback switch) |
 
 **Alerts**
 

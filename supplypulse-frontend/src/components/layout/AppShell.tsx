@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { usePathname } from "next/navigation";
 import Sidebar from "./Sidebar";
 import Header from "./Header";
+import SiteFooter from "./SiteFooter";
 import type { Tier } from "@/lib/plans";
 
 interface AppShellProps {
@@ -73,6 +74,9 @@ export default function AppShell({ email, tier, auth, children }: AppShellProps)
         <main className="flex-1 overflow-y-auto bg-slate-50 p-4 dark:bg-slate-950 sm:p-6">
           {children}
         </main>
+        <div className="bg-slate-50 dark:bg-slate-950">
+          <SiteFooter />
+        </div>
       </div>
     </>
   );

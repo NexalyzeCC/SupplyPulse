@@ -15,10 +15,13 @@
  *   • forceRefresh is ignored, so the worker's one-score-per-supplier-per-UTC-
  *     day idempotency check always applies;
  *   • Free (starter): only a supplier that has never been scored;
- *   • all tiers: MANUAL_SCAN_LIMITS manual jobs per rolling 24 h.
+ *   • all tiers: MANUAL_SCAN_LIMITS manual jobs per MANUAL_SCAN_WINDOW_MS
+ *     (Free: 3 per 7 days; paid: per 24 h). Job history survives supplier
+ *     deletion (migration 0009), so delete + re-add can't reset the count.
  *
  * Returns: { ok: true, jobId, status: "queued" | "already_queued" }
- * Errors:  403 { error: "upgrade_required" }, 429 { error: "scan_limit_reached", limit }
+ * Errors:  403 { error: "upgrade_required" },
+ *          429 { error: "scan_limit_reached", limit, window: "day" | "week" }
  */
 
 const { createClient } = require("@supabase/supabase-js");
@@ -28,9 +31,30 @@ const { json, methodNotAllowed, parseJsonBody, serverError } = require("./lib/ht
 const { hasScheduledSecret } = require("./lib/secrets");
 const { enforceRateLimit, LIMITS } = require("./lib/rate-limit");
 const { ScoreSupplier } = require("./lib/schemas");
-const { effectiveTier, MANUAL_SCAN_LIMITS } = require("./suppliers");
+const { effectiveTier, MANUAL_SCAN_LIMITS, MANUAL_SCAN_WINDOW_MS } = require("./suppliers");
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const LONGEST_WINDOW_MS = Math.max(...Object.values(MANUAL_SCAN_WINDOW_MS));
+
+function knownTier(rawTier) {
+  return Object.hasOwn(MANUAL_SCAN_LIMITS, rawTier) ? rawTier : "starter";
+}
+
+/** "day" or "week", for the 429 body and the UI message. */
+function windowLabel(tier) {
+  return MANUAL_SCAN_WINDOW_MS[knownTier(tier)] > DAY_MS ? "week" : "day";
+}
+
+/**
+ * Counts manual jobs created inside the tier's window.
+ * @param {Array<{ created_at:string }>} jobs — manual jobs over LONGEST_WINDOW_MS
+ * @param {string} tier
+ * @param {number} nowMs
+ */
+function countJobsInWindow(jobs, tier, nowMs) {
+  const since = nowMs - MANUAL_SCAN_WINDOW_MS[knownTier(tier)];
+  return jobs.filter((j) => Date.parse(j.created_at) >= since).length;
+}
 
 function getServiceClient() {
   return createClient(
@@ -42,23 +66,24 @@ function getServiceClient() {
 
 /**
  * Pure gating decision, exported for tests.
- * @param {{ tier:string, hasScore:boolean, manualJobsLast24h:number }} input
- * @returns {{ allowed:true } | { allowed:false, status:number, error:string, limit?:number }}
+ * @param {{ tier:string, hasScore:boolean, manualJobsInWindow:number }} input
+ * @returns {{ allowed:true } | { allowed:false, status:number, error:string, limit?:number, window?:string }}
  */
-function manualScanDecision({ tier: rawTier, hasScore, manualJobsLast24h }) {
-  const tier = Object.hasOwn(MANUAL_SCAN_LIMITS, rawTier) ? rawTier : "starter";
+function manualScanDecision({ tier: rawTier, hasScore, manualJobsInWindow }) {
+  const tier = knownTier(rawTier);
   if (tier === "starter" && hasScore) {
     return { allowed: false, status: 403, error: "upgrade_required" };
   }
   const limit = MANUAL_SCAN_LIMITS[tier];
-  if (manualJobsLast24h >= limit) {
-    return { allowed: false, status: 429, error: "scan_limit_reached", limit };
+  if (manualJobsInWindow >= limit) {
+    return { allowed: false, status: 429, error: "scan_limit_reached", limit, window: windowLabel(tier) };
   }
   return { allowed: true };
 }
 
 async function checkManualScan(supabase, userId, supplierId) {
-  const since = new Date(Date.now() - DAY_MS).toISOString();
+  // Fetch over the longest window, then count per the user's tier window.
+  const since = new Date(Date.now() - LONGEST_WINDOW_MS).toISOString();
 
   const [subRes, scoreRes, jobsRes] = await Promise.all([
     supabase
@@ -72,20 +97,22 @@ async function checkManualScan(supabase, userId, supplierId) {
       .eq("supplier_id", supplierId),
     supabase
       .from("scan_jobs")
-      .select("id", { count: "exact", head: true })
+      .select("created_at")
       .eq("user_id", userId)
       .eq("source", "manual")
-      .gte("created_at", since),
+      .gte("created_at", since)
+      .limit(1000),
   ]);
 
   for (const r of [subRes, scoreRes, jobsRes]) {
     if (r.error) throw r.error;
   }
 
+  const tier = effectiveTier(subRes.data);
   return manualScanDecision({
-    tier: effectiveTier(subRes.data),
+    tier,
     hasScore: (scoreRes.count ?? 0) > 0,
-    manualJobsLast24h: jobsRes.count ?? 0,
+    manualJobsInWindow: countJobsInWindow(jobsRes.data ?? [], tier, Date.now()),
   });
 }
 
@@ -201,3 +228,4 @@ exports.handler = async (event) => {
 };
 
 exports.manualScanDecision = manualScanDecision;
+exports.countJobsInWindow = countJobsInWindow;

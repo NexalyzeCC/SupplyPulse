@@ -138,6 +138,12 @@ describe("email layout", () => {
     expect(html).toContain("<strong>ok</strong>");
   });
 
+  it("links Terms and Privacy in every email footer", () => {
+    const html = layout.renderLayout({ title: "t", bodyHtml: "" });
+    expect(html).toMatch(/href="[^"]*\/terms"/);
+    expect(html).toMatch(/href="[^"]*\/privacy"/);
+  });
+
   it("escapes button hrefs and labels", () => {
     const html = layout.button(`https://x.com/?a=1&b="2"`, "<Go>");
     expect(html).toContain(`href="https://x.com/?a=1&amp;b=&quot;2&quot;"`);

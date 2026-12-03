@@ -7,9 +7,14 @@ const { safeEqual, hasScheduledSecret } = require("../netlify/functions/lib/secr
 const { parseJsonBody, isUuid, serverError, clientIp } = require("../netlify/functions/lib/http");
 const { buildHeaders } = require("../netlify/functions/lib/cors");
 const { SupplierCreate, SupplierUpdate, RecipientCreate } = require("../netlify/functions/lib/schemas");
-const { manualScanDecision } = require("../netlify/functions/score-supplier");
+const { manualScanDecision, countJobsInWindow } = require("../netlify/functions/score-supplier");
 const { hasActiveSubscription } = require("../netlify/functions/create-checkout");
-const { MANUAL_SCAN_LIMITS } = require("../netlify/functions/suppliers");
+const {
+  MANUAL_SCAN_LIMITS, MANUAL_SCAN_WINDOW_MS, TIER_LIMITS,
+} = require("../netlify/functions/suppliers");
+
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
 
 const ID = "3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b";
 const SLACK = "https://hooks.slack.com/services/T000/B000/XXXXXXXX";
@@ -166,33 +171,62 @@ describe("CORS headers", () => {
 
 describe("manualScanDecision", () => {
   it("lets Free users scan a never-scored supplier", () => {
-    expect(manualScanDecision({ tier: "starter", hasScore: false, manualJobsLast24h: 0 }))
+    expect(manualScanDecision({ tier: "starter", hasScore: false, manualJobsInWindow: 0 }))
       .toEqual({ allowed: true });
   });
 
   it("asks Free users to upgrade to rescan", () => {
-    expect(manualScanDecision({ tier: "starter", hasScore: true, manualJobsLast24h: 0 }))
+    expect(manualScanDecision({ tier: "starter", hasScore: true, manualJobsInWindow: 0 }))
       .toMatchObject({ allowed: false, status: 403, error: "upgrade_required" });
   });
 
   it("caps Free first scans so delete-and-re-add can't loop", () => {
     const n = MANUAL_SCAN_LIMITS.starter;
-    expect(manualScanDecision({ tier: "starter", hasScore: false, manualJobsLast24h: n }))
+    expect(manualScanDecision({ tier: "starter", hasScore: false, manualJobsInWindow: n }))
       .toMatchObject({ allowed: false, status: 429 });
   });
 
   it("enforces the daily cap on paid plans", () => {
     const pro = MANUAL_SCAN_LIMITS.pro;
-    expect(manualScanDecision({ tier: "pro", hasScore: true, manualJobsLast24h: pro - 1 }).allowed).toBe(true);
-    expect(manualScanDecision({ tier: "pro", hasScore: true, manualJobsLast24h: pro }))
-      .toEqual({ allowed: false, status: 429, error: "scan_limit_reached", limit: pro });
-    expect(manualScanDecision({ tier: "enterprise", hasScore: true, manualJobsLast24h: pro }).allowed).toBe(true);
+    expect(manualScanDecision({ tier: "pro", hasScore: true, manualJobsInWindow: pro - 1 }).allowed).toBe(true);
+    expect(manualScanDecision({ tier: "pro", hasScore: true, manualJobsInWindow: pro }))
+      .toEqual({ allowed: false, status: 429, error: "scan_limit_reached", limit: pro, window: "day" });
+    expect(manualScanDecision({ tier: "enterprise", hasScore: true, manualJobsInWindow: pro }).allowed).toBe(true);
+  });
+
+  it("counts Free manual scans per week, paid per day", () => {
+    expect(MANUAL_SCAN_WINDOW_MS.starter).toBe(7 * DAY);
+    expect(MANUAL_SCAN_WINDOW_MS.pro).toBe(DAY);
+    expect(manualScanDecision({ tier: "starter", hasScore: false, manualJobsInWindow: MANUAL_SCAN_LIMITS.starter }))
+      .toMatchObject({ status: 429, window: "week" });
+  });
+
+  it("keeps paid manual caps below what the plan price can absorb", () => {
+    // ≈ $0.045 per full scan × 30 days must stay under the plan price.
+    expect(MANUAL_SCAN_LIMITS.pro * 0.045 * 30).toBeLessThan(49);
+    expect(MANUAL_SCAN_LIMITS.enterprise).toBeLessThanOrEqual(TIER_LIMITS.enterprise);
+  });
+});
+
+describe("countJobsInWindow", () => {
+  const now = Date.parse("2026-12-02T12:00:00Z");
+  const ago = (ms) => ({ created_at: new Date(now - ms).toISOString() });
+  const jobs = [ago(HOUR), ago(2 * DAY), ago(6 * DAY), ago(8 * DAY)];
+
+  it("uses a 7-day window for Free and 24 h for paid plans", () => {
+    expect(countJobsInWindow(jobs, "starter", now)).toBe(3);
+    expect(countJobsInWindow(jobs, "pro", now)).toBe(1);
+    expect(countJobsInWindow(jobs, "enterprise", now)).toBe(1);
   });
 
   it("treats unknown tiers like Free", () => {
-    expect(manualScanDecision({ tier: "mystery", hasScore: true, manualJobsLast24h: 0 }))
+    expect(countJobsInWindow(jobs, "mystery", now)).toBe(3);
+  });
+
+  it("treats unknown tiers like Free", () => {
+    expect(manualScanDecision({ tier: "mystery", hasScore: true, manualJobsInWindow: 0 }))
       .toMatchObject({ allowed: false, error: "upgrade_required" });
-    expect(manualScanDecision({ tier: "__proto__", hasScore: true, manualJobsLast24h: 0 }).allowed).toBe(false);
+    expect(manualScanDecision({ tier: "__proto__", hasScore: true, manualJobsInWindow: 0 }).allowed).toBe(false);
   });
 });
 

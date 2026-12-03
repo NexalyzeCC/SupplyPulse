@@ -158,13 +158,17 @@ async function scanStartError(res: Response): Promise<string> {
   const body = (await res.json().catch(() => ({}))) as {
     error?: string;
     limit?: number;
+    window?: "day" | "week";
   };
 
   if (body.error === "upgrade_required") {
     return "Free plans scan automatically every Monday. Upgrade to scan on demand.";
   }
   if (body.error === "scan_limit_reached") {
-    return `You've reached today's limit of ${body.limit ?? "your"} manual scans. Try again tomorrow.`;
+    const limit = body.limit ?? "your";
+    return body.window === "week"
+      ? `You've used this week's ${limit} manual scans on the Free plan. Upgrade for daily monitoring, or wait for Monday's automatic scan.`
+      : `You've reached today's limit of ${limit} manual scans. Try again tomorrow.`;
   }
   if (res.status === 429) {
     return "Too many requests. Please wait a moment and try again.";

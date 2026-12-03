@@ -28,16 +28,45 @@ async function fetchWithTimeout(url, options) {
 
 // ─── Tavily ───────────────────────────────────────────────────────────────────
 
-async function searchTavily(query) {
+const TAVILY_DEPTHS = new Set(["basic", "advanced", "fast", "ultra-fast"]);
+const TAVILY_TOPICS = new Set(["general", "news", "finance"]);
+const TIME_RANGES   = new Set(["day", "week", "month", "year"]);
+
+/** "basic" (1 credit) unless TAVILY_SEARCH_DEPTH says otherwise. */
+function searchDepth(depth) {
+  const d = (depth ?? process.env.TAVILY_SEARCH_DEPTH ?? "basic").toLowerCase();
+  return TAVILY_DEPTHS.has(d) ? d : "basic";
+}
+
+/**
+ * Builds the Tavily request body (minus the API key). Pure, for tests.
+ * @param {string} query
+ * @param {{ depth?:string, topic?:string, timeRange?:string, maxResults?:number }} [opts]
+ */
+function buildTavilyBody(query, opts = {}) {
+  const body = {
+    query,
+    search_depth:           searchDepth(opts.depth),
+    max_results:            opts.maxResults ?? 5,
+    // Without this Tavily omits published_date for general searches, and the
+    // extraction prompt sees every result as date="unknown".
+    include_published_date: true,
+  };
+  if (opts.topic && TAVILY_TOPICS.has(opts.topic)) body.topic = opts.topic;
+  if (opts.timeRange && TIME_RANGES.has(opts.timeRange)) body.time_range = opts.timeRange;
+  return body;
+}
+
+function creditsFor(depth) {
+  return depth === "advanced" ? 2 : 1;
+}
+
+async function searchTavily(query, opts, ctx) {
+  const body = buildTavilyBody(query, opts);
   const res = await fetchWithTimeout("https://api.tavily.com/search", {
     method:  "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      api_key:      process.env.TAVILY_API_KEY,
-      query,
-      search_depth: "advanced",
-      max_results:  5,
-    }),
+    body: JSON.stringify({ api_key: process.env.TAVILY_API_KEY, ...body }),
   });
 
   if (!res.ok) {
@@ -45,6 +74,14 @@ async function searchTavily(query) {
   }
 
   const data = await res.json();
+  // A 200 is billed even when it returns nothing.
+  if (Array.isArray(ctx.usage)) {
+    ctx.usage.push({
+      kind:     "search",
+      provider: "tavily",
+      credits:  data.usage?.credits ?? creditsFor(body.search_depth),
+    });
+  }
   const results = data.results ?? [];
 
   return results.map((r) => ({
@@ -57,21 +94,41 @@ async function searchTavily(query) {
 
 // ─── Serper.dev (fallback) ────────────────────────────────────────────────────
 
-async function searchSerper(query) {
-  const res = await fetchWithTimeout("https://google.serper.dev/search", {
+const SERPER_TBS = { day: "qdr:d", week: "qdr:w", month: "qdr:m", year: "qdr:y" };
+
+async function searchSerper(query, opts, ctx) {
+  const payload = { q: query, num: opts.maxResults ?? 5 };
+  if (opts.timeRange && SERPER_TBS[opts.timeRange]) payload.tbs = SERPER_TBS[opts.timeRange];
+  const endpoint = opts.topic === "news"
+    ? "https://google.serper.dev/news"
+    : "https://google.serper.dev/search";
+
+  const res = await fetchWithTimeout(endpoint, {
     method:  "POST",
     headers: {
       "Content-Type": "application/json",
       "X-API-KEY":    process.env.SERPER_API_KEY ?? "",
     },
-    body: JSON.stringify({ q: query, num: 5 }),
+    body: JSON.stringify(payload),
   });
 
   if (!res.ok) {
     throw new Error(`Serper HTTP ${res.status}`);
   }
 
+  if (Array.isArray(ctx.usage)) {
+    ctx.usage.push({ kind: "search", provider: "serper", queries: 1 });
+  }
+
   const data = await res.json();
+  if (opts.topic === "news") {
+    return (data.news ?? []).map((r) => ({
+      title:         r.title   ?? "",
+      url:           r.link    ?? "",
+      content:       r.snippet ?? "",
+      publishedDate: r.date    ?? null,
+    }));
+  }
   const organic = data.organic ?? [];
 
   return organic.map((r) => ({
@@ -86,10 +143,11 @@ async function searchSerper(query) {
 
 /**
  * @param {string} query
- * @param {{ runId?:string, supplierId?:string }} [ctx]
+ * @param {{ runId?:string, supplierId?:string, usage?:Array }} [ctx]
+ * @param {{ depth?:string, topic?:"general"|"news"|"finance", timeRange?:"day"|"week"|"month"|"year", maxResults?:number }} [opts]
  * @returns {Promise<Array<{ title: string, url: string, content: string, publishedDate: string|null }>>}
  */
-async function webSearch(query, ctx = {}) {
+async function webSearch(query, ctx = {}, opts = {}) {
   const { runId, supplierId } = ctx;
   const t0 = Date.now();
   let lastError;
@@ -97,7 +155,7 @@ async function webSearch(query, ctx = {}) {
   // Try Tavily (with 1 retry)
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
     try {
-      const results = await searchTavily(query);
+      const results = await searchTavily(query, opts, ctx);
       if (results.length > 0) {
         logTool({
           tool:      "webSearch",
@@ -122,7 +180,7 @@ async function webSearch(query, ctx = {}) {
   // Serper fallback (only if API key is configured)
   if (process.env.SERPER_API_KEY) {
     try {
-      const results = await searchSerper(query);
+      const results = await searchSerper(query, opts, ctx);
       if (results.length > 0) {
         logTool({
           tool:      "webSearch",
@@ -155,4 +213,4 @@ async function webSearch(query, ctx = {}) {
   return [];
 }
 
-module.exports = { webSearch };
+module.exports = { webSearch, buildTavilyBody };

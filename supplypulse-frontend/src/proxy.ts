@@ -17,6 +17,11 @@ const PUBLIC_ROUTES = new Set([
   "/confirm",
   "/forgot-password",
   "/reset-password",
+  // Legal pages: public, and no Supabase session lookup needed.
+  "/terms",
+  "/privacy",
+  "/methodology",
+  "/contact",
 ]);
 
 function isProtected(pathname: string): boolean {

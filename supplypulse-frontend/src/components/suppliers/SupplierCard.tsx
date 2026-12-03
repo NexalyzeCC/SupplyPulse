@@ -8,7 +8,7 @@ import {
   getScoreTier,
   getDirectionMeta,
   getCriticalityColor,
-  formatDate,
+  scanStatusLabel,
 } from "@/lib/utils";
 import type { SupplierWithScore } from "@/lib/types/types";
 
@@ -197,9 +197,10 @@ export default function SupplierCard({ supplier }: Props) {
         <div className="mt-auto flex items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-700">
           <span className="inline-flex items-center gap-1 text-xs text-slate-400 dark:text-slate-500">
             <Clock className="h-3 w-3 shrink-0" aria-hidden />
-            {latestScore
-              ? `Scanned ${formatDate(latestScore.created_at)}`
-              : "Never scanned"}
+            {scanStatusLabel({
+              scoredAt: latestScore?.created_at,
+              checkedAt: supplier.last_checked_at,
+            })}
           </span>
 
           <div className="relative z-10 flex items-center gap-2">
