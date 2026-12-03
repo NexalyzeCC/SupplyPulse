@@ -4,7 +4,8 @@ const { createClient } = require("@supabase/supabase-js");
 const { captureError } = require("./lib/sentry");
 const { sendEmail } = require("./lib/email");
 const { planChangedEmail, planChangeDirection } = require("./lib/email-templates");
-const { effectiveTier, TIER_LIMITS } = require("./suppliers");
+const { TIER_LIMITS } = require("./suppliers");
+const { loadPlan } = require("./lib/plan");
 
 // Set on subscriptions canceled by delete-account.js — no plan email for those.
 const ACCOUNT_DELETED_COMMENT = "account_deleted";
@@ -40,14 +41,14 @@ async function upsertUserSubscription(userId, fields) {
   return true;
 }
 
-/** Tier the user actually has right now (non-active subscriptions count as starter). */
+/**
+ * Tier the user actually has right now, partner/invoice grants included
+ * (lib/plan.js). This webhook only ever writes the Stripe columns (tier,
+ * status, stripe_*, current_period_end) — never grant_* — so a Stripe event
+ * can't overwrite a grant made with scripts/grant-plan.js.
+ */
 async function currentEffectiveTier(userId) {
-  const { data } = await supabase
-    .from("user_subscriptions")
-    .select("tier, status")
-    .eq("user_id", userId)
-    .maybeSingle();
-  return effectiveTier(data);
+  return (await loadPlan(supabase, userId)).tier;
 }
 
 /**
@@ -141,7 +142,7 @@ async function handleCheckoutCompleted(session) {
   });
 
   if (saved) {
-    await notifyPlanChange({ userId, fromTier, toTier: effectiveTier({ tier, status: "active" }) });
+    await notifyPlanChange({ userId, fromTier, toTier: await currentEffectiveTier(userId) });
   }
 }
 
@@ -168,11 +169,7 @@ async function handleSubscriptionUpdated(subscription) {
   });
 
   if (saved) {
-    await notifyPlanChange({
-      userId,
-      fromTier,
-      toTier: effectiveTier({ tier, status: subscription.status }),
-    });
+    await notifyPlanChange({ userId, fromTier, toTier: await currentEffectiveTier(userId) });
   }
 }
 
@@ -203,7 +200,9 @@ async function handleSubscriptionDeleted(subscription) {
   });
 
   if (saved) {
-    await notifyPlanChange({ userId, fromTier, toTier: "starter", canceled: true });
+    // A running grant can keep the user on a paid tier after Stripe cancels.
+    const toTier = await currentEffectiveTier(userId);
+    await notifyPlanChange({ userId, fromTier, toTier, canceled: toTier === "starter" });
   }
 }
 

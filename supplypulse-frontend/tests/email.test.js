@@ -207,7 +207,9 @@ describe("signToken / verifyToken", () => {
       JSON.stringify({ p: "unsubscribe", d: { userId: "u2" }, exp: 9999999999 }),
     ).toString("base64url");
     expect(email.verifyToken(`${forgedBody}.${sig}`, "unsubscribe")).toBeNull();
-    expect(email.verifyToken(`${body}.${sig.slice(0, -1)}A`, "unsubscribe")).toBeNull();
+    // Swap the last character for a different one (a fixed "A" is a no-op 1 time in 64).
+    const swapped = sig.endsWith("A") ? "B" : "A";
+    expect(email.verifyToken(`${body}.${sig.slice(0, -1)}${swapped}`, "unsubscribe")).toBeNull();
   });
 
   it("rejects tokens signed with a different secret", () => {

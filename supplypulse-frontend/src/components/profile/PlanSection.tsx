@@ -11,25 +11,29 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import Link from "next/link";
 import {
   PLANS,
   TIER_ORDER,
+  checkoutEnabled,
   formatLimit,
   formatPrice,
+  grantLabel,
+  type PlanGrant,
   type Tier,
 } from "@/lib/plans";
 import { apiUrl } from "@/lib/api";
 
 interface Props {
   tier:                  Tier;
+  /** Running partner/invoice grant, if any (it may be what sets `tier`). */
+  grant:                 PlanGrant | null;
   status:                string | null;
   currentPeriodEnd:      string | null;
   hasStripeCustomer:     boolean;
   hasActiveSubscription: boolean;
   supplierCount:         number;
 }
-
-//const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "";
 
 /** Stripe / portal return absolute HTTPS URLs; module-level avoids render-phase purity lint false-positives. */
 function redirectToExternalUrl(url: string) {
@@ -89,6 +93,7 @@ function StatusBadge({ status }: { status: string | null }) {
 
 export default function PlanSection({
   tier,
+  grant,
   status,
   currentPeriodEnd,
   hasStripeCustomer,
@@ -99,6 +104,9 @@ export default function PlanSection({
 
   const current = PLANS[tier];
   const periodEnd = formatDate(currentPeriodEnd);
+  const canCheckout = checkoutEnabled();
+  // The plan the user is on comes from the grant, not Stripe.
+  const onGrant = grant !== null && grant.tier === tier;
 
   const usagePct = Number.isFinite(current.supplierLimit)
     ? Math.min(100, Math.round((supplierCount / current.supplierLimit) * 100))
@@ -235,8 +243,14 @@ export default function PlanSection({
             <span className="text-xl font-bold text-slate-900 dark:text-slate-100">
               {current.name}
             </span>
-            <StatusBadge status={status} />
-            {current.priceUsd === 0 ? (
+            {onGrant ? (
+              <span className="rounded-full bg-violet-100 px-2.5 py-0.5 text-[11px] font-semibold text-violet-700 ring-1 ring-violet-200 dark:bg-violet-500/15 dark:text-violet-300 dark:ring-violet-500/30">
+                {grant.kind === "invoice" ? "Invoiced" : "Partner"}
+              </span>
+            ) : (
+              <StatusBadge status={status} />
+            )}
+            {onGrant ? null : current.priceUsd === 0 ? (
               <span className="text-sm text-slate-500 dark:text-slate-400">
                 Free
               </span>
@@ -250,6 +264,12 @@ export default function PlanSection({
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
             {current.tagline}
           </p>
+
+          {grant && (
+            <p className="mt-3 text-xs font-medium text-violet-700 dark:text-violet-300">
+              {grantLabel(grant)}
+            </p>
+          )}
 
           {periodEnd && hasActiveSubscription && (
             <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
@@ -374,6 +394,13 @@ export default function PlanSection({
                     >
                       Current plan
                     </button>
+                  ) : isUpgrade && !canCheckout ? (
+                    <Link
+                      href="/contact"
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+                    >
+                      Contact us to upgrade
+                    </Link>
                   ) : isUpgrade ? (
                     <button
                       type="button"

@@ -31,7 +31,9 @@ const { json, methodNotAllowed, parseJsonBody, serverError } = require("./lib/ht
 const { hasScheduledSecret } = require("./lib/secrets");
 const { enforceRateLimit, LIMITS } = require("./lib/rate-limit");
 const { ScoreSupplier } = require("./lib/schemas");
-const { effectiveTier, MANUAL_SCAN_LIMITS, MANUAL_SCAN_WINDOW_MS } = require("./suppliers");
+const { MANUAL_SCAN_LIMITS, MANUAL_SCAN_WINDOW_MS } = require("./suppliers");
+const { PLAN_COLUMNS, effectiveTier } = require("./lib/plan");
+const { kickWorker } = require("./lib/kick-worker");
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const LONGEST_WINDOW_MS = Math.max(...Object.values(MANUAL_SCAN_WINDOW_MS));
@@ -88,7 +90,7 @@ async function checkManualScan(supabase, userId, supplierId) {
   const [subRes, scoreRes, jobsRes] = await Promise.all([
     supabase
       .from("user_subscriptions")
-      .select("tier, status")
+      .select(PLAN_COLUMNS)
       .eq("user_id", userId)
       .maybeSingle(),
     supabase
@@ -114,27 +116,6 @@ async function checkManualScan(supabase, userId, supplierId) {
     hasScore: (scoreRes.count ?? 0) > 0,
     manualJobsInWindow: countJobsInWindow(jobsRes.data ?? [], tier, Date.now()),
   });
-}
-
-/** Fire-and-forget kick so a queued job starts without waiting for the cron. */
-async function kickWorker() {
-  // APP_URL first: under `netlify dev`, URL can point at the deployed site,
-  // which would send local jobs to the production worker.
-  const base = process.env.APP_URL ?? process.env.URL;
-  if (!base) return;
-  try {
-    // Background functions always answer 202, even when the worker then
-    // rejects the secret, so a 2xx here only means the request was delivered.
-    const res = await fetch(`${base}/.netlify/functions/scan-worker-background`, {
-      method:  "POST",
-      headers: { "X-Scheduled-Secret": process.env.SCHEDULED_SECRET ?? "" },
-    });
-    if (!res.ok) {
-      console.warn(`[score-supplier] Worker kick to ${base} rejected: HTTP ${res.status}`);
-    }
-  } catch (err) {
-    console.warn("[score-supplier] Worker kick failed (non-fatal):", err.message);
-  }
 }
 
 exports.handler = async (event) => {
@@ -219,7 +200,7 @@ exports.handler = async (event) => {
       throw jobErr;
     }
 
-    await kickWorker();
+    await kickWorker({ caller: "score-supplier" });
 
     return json(202, { ok: true, jobId: job.id, status: "queued" });
   } catch (err) {

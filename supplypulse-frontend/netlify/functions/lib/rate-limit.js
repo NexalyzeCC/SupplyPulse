@@ -23,6 +23,7 @@ const LIMITS = {
   billing:        { windowSec: 3600, max: 10 },
   deleteAccount:  { windowSec: 3600, max: 3 },
   scanTrigger:    { windowSec: 60,   max: 10 },
+  supplierImport: { windowSec: 3600, max: 30 },  // previews + imports
 };
 
 let _client = null;

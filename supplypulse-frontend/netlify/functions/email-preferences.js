@@ -16,7 +16,7 @@ const { enforceRateLimit, LIMITS } = require("./lib/rate-limit");
 const { parseJsonBody } = require("./lib/http");
 const { captureError } = require("./lib/sentry");
 const { DIGEST_OPTIONS, dailyAllowed, digestFrequency } = require("./lib/digest");
-const { effectiveTier } = require("./suppliers");
+const { loadPlan } = require("./lib/plan");
 
 function json(statusCode, body) {
   return {
@@ -35,13 +35,7 @@ function getServiceClient() {
 }
 
 async function userTier(supabase, userId) {
-  const { data, error } = await supabase
-    .from("user_subscriptions")
-    .select("tier, status")
-    .eq("user_id", userId)
-    .maybeSingle();
-  if (error) throw error;
-  return effectiveTier(data);
+  return (await loadPlan(supabase, userId)).tier;
 }
 
 exports.handler = async (event) => {

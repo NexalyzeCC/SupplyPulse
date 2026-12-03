@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { UserCircle } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
-import { normalizeTier } from "@/lib/plans";
+import { PLAN_COLUMNS, resolvePlan } from "@/lib/plans";
 import AccountSection from "@/components/profile/AccountSection";
 import PlanSection from "@/components/profile/PlanSection";
 import NotificationSection from "@/components/profile/NotificationSection";
@@ -30,7 +30,7 @@ async function loadProfile() {
   const { data: sub } = await supabase
     .from("user_subscriptions")
     .select(
-      "tier, status, current_period_end, stripe_customer_id, stripe_subscription_id",
+      `${PLAN_COLUMNS}, current_period_end, stripe_customer_id, stripe_subscription_id`,
     )
     .eq("user_id", user.id)
     .maybeSingle();
@@ -41,6 +41,8 @@ async function loadProfile() {
     .select("id", { count: "exact", head: true })
     .eq("user_id", user.id);
 
+  const plan = resolvePlan(sub);
+
   return {
     user: {
       id:         user.id,
@@ -48,7 +50,8 @@ async function loadProfile() {
       created_at: user.created_at,
     },
     subscription: {
-      tier:                   normalizeTier(sub?.tier ?? null),
+      tier:                   plan.tier,
+      grant:                  plan.grant,
       status:                 sub?.status ?? null,
       current_period_end:     sub?.current_period_end ?? null,
       has_stripe_customer:    !!sub?.stripe_customer_id,
@@ -102,6 +105,7 @@ export default async function ProfilePage({
       {/* ── Subscription ── */}
       <PlanSection
         tier={subscription.tier}
+        grant={subscription.grant}
         status={subscription.status}
         currentPeriodEnd={subscription.current_period_end}
         hasStripeCustomer={subscription.has_stripe_customer}

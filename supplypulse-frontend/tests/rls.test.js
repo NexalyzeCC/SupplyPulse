@@ -1,5 +1,5 @@
 /**
- * Row-level security isolation tests (migrations 0008, 0009).
+ * Row-level security isolation tests (migrations 0008, 0009, 0011, 0012).
  *
  * Talks to a real Supabase stack, so it only runs when these are set:
  *   RLS_TEST_SUPABASE_URL, RLS_TEST_ANON_KEY, RLS_TEST_SERVICE_ROLE_KEY
@@ -79,7 +79,7 @@ describe.skipIf(!enabled)("RLS isolation", () => {
     if (!admin) return;
     // scan_jobs no longer cascade from suppliers (0009).
     await admin.from("scan_jobs").delete().in("user_id", [ids.userA, ids.userB].filter(Boolean));
-    await admin.from("suppliers").delete().in("id", [ids.supA, ids.supB, ids.supC].filter(Boolean));
+    await admin.from("suppliers").delete().in("id", [ids.supA, ids.supB, ids.supC, ids.supD, ids.supE].filter(Boolean));
     for (const id of [ids.userA, ids.userB].filter(Boolean)) {
       await admin.auth.admin.deleteUser(id);
     }
@@ -264,6 +264,57 @@ describe.skipIf(!enabled)("RLS isolation", () => {
     const { data } = await admin.from("suppliers").select("last_scored_at, last_checked_at").eq("id", ids.supA).single();
     expect(data.last_scored_at).toBeTruthy();
     expect(data.last_checked_at).toBeTruthy();
+  });
+
+  // ── 0012: partner access grants and import scans ────────────────────────
+
+  it("blocks users from granting themselves partner access", async () => {
+    await expectDenied(
+      asA.from("user_subscriptions")
+        .update({ grant_tier: "enterprise", grant_until: "2099-01-01", grant_kind: "partner" })
+        .eq("user_id", ids.userA).select(),
+      async () => {
+        const { data } = await admin.from("user_subscriptions").select("grant_tier").eq("user_id", ids.userA).single();
+        expect(data.grant_tier).toBeNull();
+      },
+    );
+  });
+
+  it("lets users read their own grant but not anyone else's", async () => {
+    const set = await admin.from("user_subscriptions")
+      .update({ grant_tier: "pro", grant_until: "2099-01-01", grant_kind: "partner" })
+      .eq("user_id", ids.userB);
+    expect(set.error).toBeNull();
+    const { data } = await asA.from("user_subscriptions").select("user_id, grant_tier");
+    expect(data.map((r) => r.user_id)).toEqual([ids.userA]);
+    await admin.from("user_subscriptions")
+      .update({ grant_tier: null, grant_until: null, grant_kind: null }).eq("user_id", ids.userB);
+  });
+
+  it("rejects incomplete or unknown grants even for the service role", async () => {
+    const partial = await admin.from("user_subscriptions")
+      .update({ grant_tier: "pro" }).eq("user_id", ids.userA);
+    expect(partial.error).toBeTruthy();
+    const badTier = await admin.from("user_subscriptions")
+      .update({ grant_tier: "starter", grant_until: "2099-01-01", grant_kind: "partner" }).eq("user_id", ids.userA);
+    expect(badTier.error).toBeTruthy();
+  });
+
+  it("enqueue_scan_jobs accepts source 'import' and never 'manual'", async () => {
+    ids.supD = await seed("suppliers", { user_id: ids.userA, name: "D Corp" });
+    ids.supE = await seed("suppliers", { user_id: ids.userA, name: "E Corp" });
+    const res = await admin.rpc("enqueue_scan_jobs", {
+      p_jobs: [
+        { supplier_id: ids.supD, user_id: ids.userA, mode: "full", source: "import" },
+        { supplier_id: ids.supE, user_id: ids.userA, mode: "full", source: "manual" },
+      ],
+    });
+    expect(res.error).toBeNull();
+    expect(res.data).toBe(2);
+    const { data } = await admin.from("scan_jobs").select("supplier_id, source").in("supplier_id", [ids.supD, ids.supE]);
+    const bySupplier = Object.fromEntries(data.map((r) => [r.supplier_id, r.source]));
+    expect(bySupplier[ids.supD]).toBe("import");
+    expect(bySupplier[ids.supE]).toBe("scheduled");
   });
 
   it("rejects non-Slack webhook hosts even for the service role", async () => {

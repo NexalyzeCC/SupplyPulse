@@ -45,6 +45,14 @@ const ScoreSupplier = z.object({
   forceRefresh: z.boolean().optional(),
 });
 
+// ~200 rows of name/country/category/criticality/threshold fit easily.
+const MAX_IMPORT_CSV_CHARS = 128 * 1024;
+
+const SupplierImport = z.object({
+  csv: z.string({ error: "is required" }).min(1, "is required").max(MAX_IMPORT_CSV_CHARS, "is too large (max 128 KB)"),
+  dryRun: z.boolean({ error: "must be true or false" }).optional(),
+});
+
 const RecipientCreate = z.object({
   channel: z.enum(["email", "slack"], { error: "must be email or slack" }),
   destination: z.string({ error: "is required" }).trim().min(1, "is required").max(500),
@@ -66,6 +74,8 @@ module.exports = {
   SupplierCreate,
   SupplierUpdate,
   ScoreSupplier,
+  SupplierImport,
+  MAX_IMPORT_CSV_CHARS,
   RecipientCreate,
   RecipientResend,
   RecipientToggle,

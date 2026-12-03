@@ -23,6 +23,7 @@ const {
 } = require("./lib/http");
 const { enforceRateLimit, LIMITS } = require("./lib/rate-limit");
 const { SupplierCreate, SupplierUpdate } = require("./lib/schemas");
+const { PLAN_COLUMNS, effectiveTier } = require("./lib/plan");
 const {
   sanitizeText,
   sanitizeSupplierName,
@@ -144,7 +145,7 @@ exports.handler = async (event) => {
 
       const { data: sub } = await supabase
         .from("user_subscriptions")
-        .select("tier, status")
+        .select(PLAN_COLUMNS)
         .eq("user_id", user.id)
         .maybeSingle();
 
@@ -285,15 +286,7 @@ exports.handler = async (event) => {
 };
 
 /**
- * Resolves the effective tier for a subscription row. A user with no row, or
- * whose subscription lapsed, falls back to starter.
- * @param {{ tier?:string, status?:string }|null|undefined} sub
- */
-function effectiveTier(sub) {
-  return sub?.status === "active" ? (sub.tier || "starter") : "starter";
-}
-
-/**
+ * @param sub — a user_subscriptions row selected with PLAN_COLUMNS (lib/plan.js)
  * @returns {{ allowed:boolean, tier:string, limit:number }}
  */
 function checkSupplierLimit(sub, currentCount) {
@@ -302,6 +295,7 @@ function checkSupplierLimit(sub, currentCount) {
   return { allowed: currentCount < limit, tier, limit };
 }
 
+// Re-exported for existing callers; the logic lives in lib/plan.js.
 exports.effectiveTier = effectiveTier;
 exports.checkSupplierLimit = checkSupplierLimit;
 exports.TIER_LIMITS = TIER_LIMITS;

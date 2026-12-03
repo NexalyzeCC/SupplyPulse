@@ -23,8 +23,21 @@ const RATE_LIMIT_RETRY_MS = 1100; // Resend default limit is 2 requests/second
 
 // ─── Config helpers ──────────────────────────────────────────────────────────
 
+let warnedFallbackFrom = false;
+
 function defaultFrom() {
-  return process.env.EMAIL_FROM || DEFAULT_FROM;
+  if (process.env.EMAIL_FROM) return process.env.EMAIL_FROM;
+  // onboarding@resend.dev only delivers to the Resend account owner, so in
+  // production every other recipient silently gets nothing.
+  if (!warnedFallbackFrom) {
+    warnedFallbackFrom = true;
+    console.warn(
+      "[email] EMAIL_FROM is not set — using onboarding@resend.dev, which only " +
+      "delivers to the Resend account owner. Set a verified supplypulse.online sender.",
+    );
+    captureError(new Error("EMAIL_FROM not set; using Resend test sender"), { fn: "email" });
+  }
+  return DEFAULT_FROM;
 }
 
 function dailyBudget() {

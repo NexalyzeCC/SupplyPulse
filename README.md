@@ -81,6 +81,7 @@ Create **`supplypulse-frontend/.env.local`** (never commit real secrets).
 | `STRIPE_SECRET_KEY` | Stripe secret key |
 | `STRIPE_WEBHOOK_SECRET` | Signing secret for webhook function |
 | `STRIPE_PRICE_PRO` / `STRIPE_PRICE_ENTERPRISE` | Price IDs mapped to tiers in `stripe-tiers.js` |
+| `NEXT_PUBLIC_CHECKOUT_ENABLED` | `1` shows the upgrade buttons and turns `create-checkout` on. Leave unset until payments are live; until then plans are granted with `scripts/grant-plan.js` |
 
 **AI and search**
 
@@ -147,6 +148,14 @@ This wires the Next app from `supplypulse-frontend`, functions, environment, and
 | `npm test` | Unit tests (vitest) |
 | `npm run test:rls` | Row-level-security tests against a local Supabase (`npx supabase start`; needs `RLS_TEST_SUPABASE_URL`, `RLS_TEST_ANON_KEY`, `RLS_TEST_SERVICE_ROLE_KEY`) |
 | `node scripts/check-bundle-secrets.js` | After a build: fails if a secret leaked into the browser bundle |
+
+Founder scripts use the service-role key. Run them from the **repo root** with production env loaded, e.g. `netlify dev:exec --context production node supplypulse-frontend/scripts/weekly-metrics.js`:
+
+| Script | Description |
+|--------|-------------|
+| `scripts/grant-plan.js <email> <teams\|business> <YYYY-MM-DD> [--invoice]` | Partner access (or a manually invoiced plan) until a date, inclusive. `--revoke` / `--show` too. The Stripe webhook never overwrites it |
+| `scripts/weekly-metrics.js [--days N]` | Read-only Monday report (Markdown): targets, signups, activation, active users, scans, cost by plan, errors, email delivery, expiring grants, one row per partner |
+| `scripts/launch-check.js` | Checks production settings (verified sender, email budget, checkout off, keys, Resend domain) and lists the manual checks |
 
 ---
 
