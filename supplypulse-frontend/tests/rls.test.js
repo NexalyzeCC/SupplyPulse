@@ -1,5 +1,5 @@
 /**
- * Row-level security isolation tests (migration 0008).
+ * Row-level security isolation tests (migrations 0008, 0009).
  *
  * Talks to a real Supabase stack, so it only runs when these are set:
  *   RLS_TEST_SUPABASE_URL, RLS_TEST_ANON_KEY, RLS_TEST_SERVICE_ROLE_KEY
@@ -70,13 +70,16 @@ describe.skipIf(!enabled)("RLS isolation", () => {
       score_id: ids.scoreB, supplier_id: ids.supB, type: "news", severity: "low", summary: "b",
     });
     ids.alertB = await seed("alert_log", { supplier_id: ids.supB, score_id: ids.scoreB, score: 30 });
+    ids.alertA = await seed("alert_log", { supplier_id: ids.supA, score_id: ids.scoreA, score: 70 });
 
     asA = await clientFor(a.email);
   }, 30_000);
 
   afterAll(async () => {
     if (!admin) return;
-    await admin.from("suppliers").delete().in("id", [ids.supA, ids.supB].filter(Boolean));
+    // scan_jobs no longer cascade from suppliers (0009).
+    await admin.from("scan_jobs").delete().in("user_id", [ids.userA, ids.userB].filter(Boolean));
+    await admin.from("suppliers").delete().in("id", [ids.supA, ids.supB, ids.supC].filter(Boolean));
     for (const id of [ids.userA, ids.userB].filter(Boolean)) {
       await admin.auth.admin.deleteUser(id);
     }
@@ -104,38 +107,59 @@ describe.skipIf(!enabled)("RLS isolation", () => {
   });
 
   it("hides service-only tables completely", async () => {
-    for (const table of ["email_log", "rate_limits"]) {
-      const { data } = await asA.from(table).select("*");
-      expect(data ?? []).toEqual([]);
-    }
+    // email_log keeps table-level SELECT but has no RLS policy → empty.
+    const log = await asA.from("email_log").select("*");
+    expect(log.data ?? []).toEqual([]);
+    // rate_limits has no grant for authenticated at all → permission error.
+    const limits = await asA.from("rate_limits").select("*");
+    expect(limits.error).toBeTruthy();
   });
 
   it("gives logged-out visitors no table access", async () => {
-    for (const table of ["suppliers", "supplier_scores", "alert_recipients", "user_subscriptions"]) {
-      // Permission error (data null) or an empty result are both fine.
-      const { data } = await anon.from(table).select("*");
+    for (const table of ["suppliers", "supplier_scores", "alert_recipients", "user_subscriptions", "scan_jobs"]) {
+      // 0008 revoked every grant from anon, so this must be a permission
+      // error — an empty result could hide a leaky policy.
+      const { data, error } = await anon.from(table).select("*");
+      expect(error, `anon read on ${table}`).toBeTruthy();
       expect(data ?? []).toEqual([]);
     }
   });
 
   // ── Writes (all must go through the functions) ──────────────────────────
 
-  async function expectDenied(promise) {
+  /**
+   * The attempt must fail or affect nothing, AND `verify` (run with the
+   * service role) must confirm the data is unchanged — an "empty" response
+   * alone would pass for a write that succeeded but wasn't returned.
+   */
+  async function expectDenied(promise, verify) {
     const { error, data } = await promise;
-    // Either a permission error, or nothing was written.
     if (!error) expect(data ?? []).toEqual([]);
-    else expect(error).toBeTruthy();
+    await verify();
   }
 
+  const count = async (table, col, value, extra = (q) => q) => {
+    const { count: n, error } = await extra(
+      admin.from(table).select("*", { count: "exact", head: true }).eq(col, value),
+    );
+    if (error) throw error;
+    return n ?? 0;
+  };
+
   it("blocks inserting suppliers directly (tier-limit bypass)", async () => {
-    await expectDenied(asA.from("suppliers").insert({ user_id: ids.userA, name: "Sneaky" }).select());
+    await expectDenied(
+      asA.from("suppliers").insert({ user_id: ids.userA, name: "Sneaky" }).select(),
+      async () => expect(await count("suppliers", "name", "Sneaky")).toBe(0),
+    );
   });
 
   it("blocks updating or deleting own suppliers directly", async () => {
-    await expectDenied(asA.from("suppliers").update({ name: "x" }).eq("id", ids.supA).select());
-    await expectDenied(asA.from("suppliers").delete().eq("id", ids.supA).select());
-    const { data } = await admin.from("suppliers").select("name").eq("id", ids.supA).single();
-    expect(data.name).toBe("A Corp");
+    const unchanged = async () => {
+      const { data } = await admin.from("suppliers").select("name").eq("id", ids.supA).single();
+      expect(data?.name).toBe("A Corp");
+    };
+    await expectDenied(asA.from("suppliers").update({ name: "x" }).eq("id", ids.supA).select(), unchanged);
+    await expectDenied(asA.from("suppliers").delete().eq("id", ids.supA).select(), unchanged);
   });
 
   it("blocks self-verified alert recipients", async () => {
@@ -144,16 +168,49 @@ describe.skipIf(!enabled)("RLS isolation", () => {
         user_id: ids.userA, channel: "email", destination: "victim@example.com",
         verified_at: new Date().toISOString(),
       }).select(),
+      async () => expect(await count("alert_recipients", "destination", "victim@example.com")).toBe(0),
     );
   });
 
-  it("blocks tampering with scores, alerts, preferences and profile", async () => {
-    await expectDenied(asA.from("supplier_scores").update({ score: 100 }).eq("id", ids.scoreA).select());
-    await expectDenied(asA.from("supplier_scores").insert({ supplier_id: ids.supA, score: 100 }).select());
-    await expectDenied(asA.from("alert_log").delete().eq("supplier_id", ids.supA).select());
-    await expectDenied(asA.from("email_preferences").upsert({ user_id: ids.userA, digest: "daily" }).select());
-    await expectDenied(asA.from("user_profiles").update({ tier: "enterprise" }).eq("id", ids.userA).select());
-    await expectDenied(asA.from("user_subscriptions").update({ tier: "enterprise" }).eq("user_id", ids.userA).select());
+  it("blocks tampering with scores and alerts", async () => {
+    const scoresA = await count("supplier_scores", "supplier_id", ids.supA);
+    const scoreUnchanged = async () => {
+      const { data } = await admin.from("supplier_scores").select("score").eq("id", ids.scoreA).single();
+      expect(data?.score).toBe(70);
+      expect(await count("supplier_scores", "supplier_id", ids.supA)).toBe(scoresA);
+    };
+    await expectDenied(asA.from("supplier_scores").update({ score: 100 }).eq("id", ids.scoreA).select(), scoreUnchanged);
+    await expectDenied(asA.from("supplier_scores").insert({ supplier_id: ids.supA, score: 100 }).select(), scoreUnchanged);
+    await expectDenied(
+      asA.from("alert_log").delete().eq("id", ids.alertA).select(),
+      async () => expect(await count("alert_log", "id", ids.alertA)).toBe(1),
+    );
+  });
+
+  it("blocks tampering with preferences, profile and subscription", async () => {
+    await expectDenied(
+      asA.from("email_preferences").upsert({ user_id: ids.userA, digest: "daily" }).select(),
+      async () => expect(await count("email_preferences", "user_id", ids.userA, (q) => q.eq("digest", "daily"))).toBe(0),
+    );
+    const stillStarter = async (table, col) => {
+      const { data } = await admin.from(table).select("tier").eq(col, ids.userA).maybeSingle();
+      expect(data?.tier ?? "starter").toBe("starter");
+    };
+    await expectDenied(
+      asA.from("user_profiles").update({ tier: "enterprise" }).eq("id", ids.userA).select(),
+      () => stillStarter("user_profiles", "id"),
+    );
+    await expectDenied(
+      asA.from("user_subscriptions").update({ tier: "enterprise" }).eq("user_id", ids.userA).select(),
+      () => stillStarter("user_subscriptions", "user_id"),
+    );
+  });
+
+  it("blocks enqueuing scans directly (cost-cap bypass)", async () => {
+    await expectDenied(
+      asA.from("scan_jobs").insert({ supplier_id: ids.supA, user_id: ids.userA, source: "scheduled" }).select(),
+      async () => expect(await count("scan_jobs", "user_id", ids.userA)).toBe(0),
+    );
   });
 
   it("blocks calling internal functions", async () => {
@@ -161,6 +218,52 @@ describe.skipIf(!enabled)("RLS isolation", () => {
     expect(claim.error).toBeTruthy();
     const limit = await asA.rpc("hit_rate_limit", { p_key: "x", p_window_seconds: 60, p_max: 1 });
     expect(limit.error).toBeTruthy();
+    const enqueue = await asA.rpc("enqueue_scan_jobs", {
+      p_jobs: [{ supplier_id: ids.supA, user_id: ids.userA, mode: "full" }],
+    });
+    expect(enqueue.error).toBeTruthy();
+  });
+
+  // ── 0009: scan job history and timestamps ───────────────────────────────
+
+  it("enqueue_scan_jobs skips suppliers that already have a live job", async () => {
+    const jobs = [{ supplier_id: ids.supB, user_id: ids.userB, mode: "light" }];
+    const first = await admin.rpc("enqueue_scan_jobs", { p_jobs: jobs });
+    expect(first.error).toBeNull();
+    expect(first.data).toBe(1);
+    const second = await admin.rpc("enqueue_scan_jobs", { p_jobs: jobs });
+    expect(second.data).toBe(0);
+    const { data } = await admin.from("scan_jobs").select("source, mode").eq("supplier_id", ids.supB).single();
+    expect(data).toEqual({ source: "scheduled", mode: "light" });
+  });
+
+  it("keeps job history (canceled) when a supplier is deleted", async () => {
+    ids.supC = await seed("suppliers", { user_id: ids.userA, name: "C Corp" });
+    const jobId = await seed("scan_jobs", { supplier_id: ids.supC, user_id: ids.userA, source: "manual" });
+
+    const del = await admin.from("suppliers").delete().eq("id", ids.supC);
+    expect(del.error).toBeNull();
+
+    const { data } = await admin.from("scan_jobs").select("supplier_id, status").eq("id", jobId).single();
+    expect(data).toEqual({ supplier_id: null, status: "canceled" });
+    // The manual-scan cap counts by user_id, so the deleted supplier's job still counts.
+    expect(await count("scan_jobs", "user_id", ids.userA, (q) => q.eq("source", "manual"))).toBe(1);
+  });
+
+  // ── 0011: signup triggers ───────────────────────────────────────────────
+
+  it("gives every new account a profile and an active Free subscription", async () => {
+    const { data: sub } = await admin
+      .from("user_subscriptions").select("tier, status").eq("user_id", ids.userA).single();
+    expect(sub).toEqual({ tier: "starter", status: "active" });
+    expect(await count("user_profiles", "id", ids.userA)).toBe(1);
+  });
+
+  it("stamps last_scored_at when a score is written", async () => {
+    await seed("supplier_scores", { supplier_id: ids.supA, score: 65 });
+    const { data } = await admin.from("suppliers").select("last_scored_at, last_checked_at").eq("id", ids.supA).single();
+    expect(data.last_scored_at).toBeTruthy();
+    expect(data.last_checked_at).toBeTruthy();
   });
 
   it("rejects non-Slack webhook hosts even for the service role", async () => {

@@ -1,7 +1,12 @@
 /**
  * Single source of truth for subscription tier metadata.
- * Kept in sync with TIER_LIMITS in netlify/functions/suppliers.js and
- * the price → tier map in netlify/functions/lib/stripe-tiers.js.
+ * Kept in sync with TIER_LIMITS / MANUAL_SCAN_LIMITS in
+ * netlify/functions/suppliers.js and the price → tier map in
+ * netlify/functions/stripe-tiers.js (tests/plans-sync.test.js checks limits).
+ *
+ * Scan cadence (netlify/functions/lib/agent/scan-mode.js): paid plans get a
+ * daily light news check plus a weekly full re-score; Free gets a weekly
+ * full re-score on Mondays.
  */
 
 export type Tier = "starter" | "pro" | "enterprise";
@@ -31,11 +36,11 @@ export const PLANS: Record<Tier, PlanMeta> = {
     name:          "Free",
     priceUsd:      0,
     supplierLimit: 3,
-    scanFrequency: "Weekly (Mondays)",
+    scanFrequency: "Weekly re-score (Mondays)",
     tagline:       "For exploring the product.",
     features: [
       "Up to 3 suppliers",
-      "Weekly automated scans",
+      "Weekly full re-score (Mondays)",
       "Email alerts",
       "Score history",
     ],
@@ -45,27 +50,29 @@ export const PLANS: Record<Tier, PlanMeta> = {
     name:          "Teams",
     priceUsd:      49,
     supplierLimit: 25,
-    scanFrequency: "Daily",
+    scanFrequency: "Daily news check + weekly re-score",
     tagline:       "For active risk teams.",
     features: [
       "Up to 25 suppliers",
-      "Daily automated scans",
+      "Daily news check, weekly full re-score",
+      "Instant re-score when material news appears",
       "Email + Slack alerts",
       "Score trajectory + signals feed",
-      "On-demand scans (up to 50/day)",
+      "On-demand scans (up to 25/day)",
     ],
   },
   enterprise: {
     id:            "enterprise",
     name:          "Business",
     priceUsd:      249,
-    supplierLimit: Number.POSITIVE_INFINITY,
-    scanFrequency: "Daily + on-demand",
+    supplierLimit: 150,
+    scanFrequency: "Daily news check + weekly re-score",
     tagline:       "For scaling procurement orgs.",
     features: [
-      "Unlimited suppliers",
-      "Daily automated scans",
-      "On-demand scans (fair use, 500/day)",
+      "Up to 150 suppliers (contact us for more)",
+      "Daily news check, weekly full re-score",
+      "Instant re-score when material news appears",
+      "On-demand scans (up to 150/day)",
       "Email + Slack alerts",
       "Priority support",
     ],

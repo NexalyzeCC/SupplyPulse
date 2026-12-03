@@ -95,14 +95,6 @@ export const SIGNAL_TYPES = [
 
 export const SIGNAL_SEVERITIES = ["low", "medium", "high", "critical"] as const;
 
-// ─── Monitoring frequencies (by plan tier) ────────────────────────────────────
-
-export const SCAN_FREQUENCY = {
-  starter: "Weekly",
-  pro: "Daily",
-  enterprise: "Every 6 hours",
-} as const;
-
 // ─── Navigation ───────────────────────────────────────────────────────────────
 
 export const NAV_HREFS = {

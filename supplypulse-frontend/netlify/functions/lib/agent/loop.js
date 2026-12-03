@@ -1,15 +1,27 @@
 /**
- * loop.js — ReAct agent orchestrator for SupplyPulse.
+ * loop.js — agent orchestrator for SupplyPulse.
  *
- * Pipeline (6 steps):
- *   1. Idempotency check  — skip if a score was already created today
- *   2. Search             — parallel web searches across 5 targeted queries
- *   3. Extract signals    — GPT-4o-mini parses raw results into structured signals
- *   4. Synthesize score   — GPT-4o derives score, direction, summary, recommendations
- *   5. Persist            — writes supplier_scores + supplier_signals rows
- *   6. Alert              — fires email / Slack if score < threshold
+ * Two modes (see scan-mode.js for when each runs):
  *
- * Returns: { status: "complete"|"skipped", scoreId, score, direction }
+ *   full — the scoring pipeline:
+ *     1. Idempotency check  — skip if a score was already created today
+ *     2. Search             — 5 targeted queries in parallel
+ *     3. Extract signals    — fast model parses results into structured signals
+ *     4. Synthesize score   — smart model derives score, direction, summary, recommendations
+ *     5. Persist            — writes supplier_scores + supplier_signals rows
+ *     6. Alert              — email / Slack if the score crosses the threshold
+ *
+ *   light — a cheap daily news check:
+ *     1. Skip if already checked or scored today
+ *     2. One recent-news search
+ *     3. Drop URLs already stored for this supplier — nothing new means no LLM call
+ *     4. Extract signals from the unseen results (fast model)
+ *     5. A new material signal escalates to the full pipeline in the same job;
+ *        otherwise only suppliers.last_checked_at is updated (no score row)
+ *
+ * Returns: { status: "complete"|"skipped", outcome: "scored"|"checked"|"skipped",
+ *            mode, scoreId?, score?, direction?, costUsd }
+ * On failure the thrown error carries costUsd so retries still count spend.
  */
 
 const crypto = require("crypto");
@@ -22,6 +34,10 @@ const { sendAlert }       = require("./tools/sendAlert");
 const { logEvent }        = require("../logger");
 const { sanitizeText, sanitizeSupplierName } = require("../sanitize");
 const { estimateCostUsd } = require("./cost");
+const { normalizeUrl, lightQuery, shouldEscalate, sameUtcDay } = require("./scan-mode");
+
+/** How far back a light check looks for URLs it has already seen. */
+const KNOWN_URL_LOOKBACK_DAYS = 60;
 
 // ─── Supabase (service role for reads the anon key can't do) ─────────────────
 
@@ -56,11 +72,8 @@ function generateQueries(name, country, category) {
 }
 
 /**
- * Returns true if a score row already exists for this supplier created today
- * (UTC date). Used to avoid double-billing the AI APIs on repeat calls.
- * @param {import("@supabase/supabase-js").SupabaseClient} supabase
- * @param {string} supplierId
- * @returns {Promise<{ exists:boolean, scoreId?:string, score?:number, direction?:string }>}
+ * Returns the score row created today (UTC) for this supplier, if any.
+ * Used to avoid double-billing the AI APIs on repeat calls.
  */
 async function checkTodayIdempotency(supabase, supplierId) {
   const todayStart = new Date();
@@ -90,14 +103,11 @@ async function checkTodayIdempotency(supabase, supplierId) {
 /**
  * Fetches the full supplier row including alert config and user_id.
  * Throws if supplier is not found or the DB call fails.
- * @param {import("@supabase/supabase-js").SupabaseClient} supabase
- * @param {string} supplierId
- * @returns {Promise<object>}
  */
 async function fetchSupplier(supabase, supplierId) {
   const { data, error } = await supabase
     .from("suppliers")
-    .select("id, name, country, category, criticality, alert_threshold, slack_webhook, user_id")
+    .select("id, name, country, category, criticality, alert_threshold, slack_webhook, user_id, last_checked_at")
     .eq("id", supplierId)
     .single();
 
@@ -108,25 +118,118 @@ async function fetchSupplier(supabase, supplierId) {
   return data;
 }
 
+/** Normalised source URLs stored for this supplier in the lookback window. */
+async function fetchKnownUrls(supabase, supplierId) {
+  const since = new Date(Date.now() - KNOWN_URL_LOOKBACK_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const { data, error } = await supabase
+    .from("supplier_signals")
+    .select("source_url")
+    .eq("supplier_id", supplierId)
+    .gte("created_at", since)
+    .not("source_url", "is", null)
+    .limit(1000);
+
+  if (error) throw error;
+  return new Set((data ?? []).map((r) => normalizeUrl(r.source_url)).filter(Boolean));
+}
+
+async function markChecked(supabase, supplierId) {
+  const { error } = await supabase
+    .from("suppliers")
+    .update({ last_checked_at: new Date().toISOString() })
+    .eq("id", supplierId);
+  if (error) throw error;
+}
+
+/** Sanitised name/country/category for queries and prompts. */
+function sanitizedInputs(supplier, opts) {
+  // Use caller-supplied values if provided, otherwise the DB row. Sanitize
+  // every external string before it touches a search query or prompt.
+  const rawName  = opts.supplierName ?? supplier.name;
+  return {
+    name:     sanitizeSupplierName(rawName),
+    country:  opts.country  != null ? sanitizeText(opts.country,  80) :
+              supplier.country != null ? sanitizeText(supplier.country, 80) : null,
+    category: opts.category != null ? sanitizeText(opts.category, 80) :
+              supplier.category != null ? sanitizeText(supplier.category, 80) : null,
+  };
+}
+
+// ─── Full pipeline (steps 2–6) ────────────────────────────────────────────────
+
+/**
+ * @param {object} supplier
+ * @param {{ name:string, country:string|null, category:string|null }} inputs
+ * @param {object} ctx
+ * @param {Array} [extraResults] — results a light check already fetched
+ */
+async function runFullPipeline(supplier, inputs, ctx, extraResults = []) {
+  const { name, country, category } = inputs;
+
+  // ── Step 2: Parallel web searches ──────────────────────────────────────────
+  const queries = generateQueries(name, country, category);
+  console.log(`[loop] Running ${queries.length} parallel searches`);
+
+  const searchResults = await Promise.allSettled(queries.map((q) => webSearch(q, ctx)));
+
+  const seen = new Set();
+  const allResults = [...extraResults, ...searchResults.flatMap((r, i) => {
+    if (r.status === "fulfilled") return r.value;
+    console.warn(`[loop] Query ${i} failed: ${r.reason?.message}`);
+    return [];
+  })].filter((r) => {
+    const key = normalizeUrl(r.url) ?? r.title;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+
+  console.log(`[loop] Retrieved ${allResults.length} unique results`);
+
+  // ── Step 3: Extract signals ────────────────────────────────────────────────
+  const signals = await extractSignals(name, allResults, ctx);
+  console.log(`[loop] Extracted ${signals.length} signals`);
+
+  // ── Step 4: Synthesize score ───────────────────────────────────────────────
+  const scoreResult = await synthesizeScore(
+    signals,
+    {
+      name:        supplier.name,
+      country:     supplier.country,
+      category:    supplier.category,
+      criticality: supplier.criticality,
+    },
+    ctx,
+  );
+
+  // ── Step 5: Persist score + signals ────────────────────────────────────────
+  const { scoreId } = await persistScore(supplier.id, scoreResult, signals, ctx);
+  console.log(`[loop] Persisted score ${scoreResult.score} (id: ${scoreId})`);
+
+  // ── Step 6: Alert if needed ────────────────────────────────────────────────
+  const alertResult = await sendAlert(supplier, scoreResult, scoreId, signals);
+  if (alertResult.alerted) {
+    console.log(`[loop] Alert sent via: ${alertResult.channels.join(", ")}`);
+  }
+
+  return { scoreId, score: scoreResult.score, direction: scoreResult.direction };
+}
+
 // ─── Main export ──────────────────────────────────────────────────────────────
 
 /**
  * @param {string} supplierId
  * @param {{
+ *   mode?:         "full" | "light",
  *   supplierName?: string,
  *   country?:      string,
  *   category?:     string,
- *   forceRefresh?: boolean  — bypass today's idempotency guard
+ *   forceRefresh?: boolean  — bypass today's idempotency guard (full mode)
  * }} opts
- * @returns {Promise<{
- *   status:    "complete" | "skipped",
- *   scoreId:   string,
- *   score:     number,
- *   direction: string,
- * }>}
  */
 async function runAgentLoop(supplierId, opts = {}) {
   const { forceRefresh = false } = opts;
+  const mode = opts.mode === "light" ? "light" : "full";
   const supabase = getServiceClient();
 
   // ── Run identity + timing for structured logs ────────────────────────────────
@@ -134,130 +237,96 @@ async function runAgentLoop(supplierId, opts = {}) {
   const startMs = Date.now();
   const ctx = { runId, supplierId, usage: [] };
 
+  logEvent("agent_run_start", { run_id: runId, supplier_id: supplierId, mode });
 
-  logEvent("agent_run_start", { run_id: runId, supplier_id: supplierId });
+  const finish = (result) => {
+    const costUsd = estimateCostUsd(ctx.usage);
+    logEvent("agent_run_end", {
+      run_id:      runId,
+      supplier_id: supplierId,
+      mode,
+      status:      result.status,
+      outcome:     result.outcome,
+      score:       result.score ?? null,
+      cost_usd:    costUsd,
+      duration_ms: Date.now() - startMs,
+    });
+    return { ...result, mode, costUsd };
+  };
 
   try {
     // ── Step 0: Fetch supplier profile ────────────────────────────────────────
     const supplier = await fetchSupplier(supabase, supplierId);
-    console.log(`[loop] Starting agent for supplier: ${supplier.name} (${supplierId})`);
+    console.log(`[loop] Starting ${mode} run for supplier: ${supplier.name} (${supplierId})`);
 
     // ── Step 1: Idempotency guard ─────────────────────────────────────────────
     if (!forceRefresh) {
       const cached = await checkTodayIdempotency(supabase, supplierId);
       if (cached.exists) {
         console.log(`[loop] Score already exists today — skipping (scoreId: ${cached.scoreId})`);
-        logEvent("agent_run_end", {
-          run_id:      runId,
-          supplier_id: supplierId,
-          status:      "skipped",
-          score:       cached.score,
-          duration_ms: Date.now() - startMs,
-        });
-        return {
+        return finish({
           status:    "skipped",
+          outcome:   "skipped",
           scoreId:   cached.scoreId,
           score:     cached.score,
           direction: cached.direction,
-          costUsd:   0,
-        };
-
+        });
       }
     }
 
-    // Use caller-supplied name if provided (avoids an extra DB round-trip when
-    // the HTTP handler already validated it), otherwise fall back to DB value.
-    // Sanitize every external string before it touches a search query or prompt.
-    const rawName  = opts.supplierName ?? supplier.name;
-    const name     = sanitizeSupplierName(rawName);
-    const country  = opts.country  != null ? sanitizeText(opts.country,  80) :
-                     supplier.country != null ? sanitizeText(supplier.country, 80) : null;
-    const category = opts.category != null ? sanitizeText(opts.category, 80) :
-                     supplier.category != null ? sanitizeText(supplier.category, 80) : null;
+    const inputs = sanitizedInputs(supplier, opts);
 
-    // ── Step 2: Parallel web searches ────────────────────────────────────────
-    const queries = generateQueries(name, country, category);
-    console.log(`[loop] Running ${queries.length} parallel searches`);
+    if (mode === "light") {
+      if (sameUtcDay(supplier.last_checked_at, new Date())) {
+        return finish({ status: "skipped", outcome: "skipped" });
+      }
 
-    const searchResults = await Promise.allSettled(queries.map((q) => webSearch(q, ctx)));
+      const results = await webSearch(lightQuery(inputs.name), ctx, {
+        topic:      "news",
+        timeRange:  "week",
+        maxResults: 5,
+      });
+      const knownUrls = await fetchKnownUrls(supabase, supplierId);
+      const fresh = results.filter((r) => {
+        const u = normalizeUrl(r.url);
+        return u && !knownUrls.has(u);
+      });
 
-    const allResults = searchResults.flatMap((r, i) => {
-      if (r.status === "fulfilled") return r.value;
-      console.warn(`[loop] Query ${i} failed: ${r.reason?.message}`);
-      return [];
-    });
+      if (fresh.length === 0) {
+        await markChecked(supabase, supplierId);
+        console.log("[loop] Light check: nothing new");
+        return finish({ status: "complete", outcome: "checked" });
+      }
 
-    console.log(`[loop] Retrieved ${allResults.length} total results`);
+      const signals = await extractSignals(inputs.name, fresh, ctx);
+      if (!shouldEscalate(signals, knownUrls)) {
+        await markChecked(supabase, supplierId);
+        console.log(`[loop] Light check: ${fresh.length} new results, nothing material`);
+        return finish({ status: "complete", outcome: "checked" });
+      }
 
-    // ── Step 3: Extract signals ──────────────────────────────────────────────
-    const signals = await extractSignals(name, allResults, ctx);
-    console.log(`[loop] Extracted ${signals.length} signals`);
-
-    // ── Step 4: Synthesize score ─────────────────────────────────────────────
-    const scoreResult = await synthesizeScore(
-      signals,
-      {
-        name:        supplier.name,
-        country:     supplier.country,
-        category:    supplier.category,
-        criticality: supplier.criticality,
-      },
-      ctx,
-    );
-
-    // ── Step 5: Persist score + signals ──────────────────────────────────────
-    const { scoreId } = await persistScore(supplierId, scoreResult, signals, ctx);
-    console.log(`[loop] Persisted score ${scoreResult.score} (id: ${scoreId})`);
-
-    // ── Step 6: Alert if needed ──────────────────────────────────────────────
-    const alertResult = await sendAlert(
-      supplier,
-      scoreResult,
-      scoreId,
-      signals,
-    );
-
-    if (alertResult.alerted) {
-      console.log(`[loop] Alert sent via: ${alertResult.channels.join(", ")}`);
+      console.log("[loop] Light check found a material new signal — escalating to full scan");
+      const scored = await runFullPipeline(supplier, inputs, ctx, fresh);
+      return finish({ status: "complete", outcome: "scored", ...scored });
     }
 
-    logEvent("agent_run_end", {
-      run_id:      runId,
-      supplier_id: supplierId,
-      status:      "complete",
-      score:       scoreResult.score,
-      duration_ms: Date.now() - startMs,
-    });
-
+    const scored = await runFullPipeline(supplier, inputs, ctx);
+    return finish({ status: "complete", outcome: "scored", ...scored });
+  } catch (err) {
     const costUsd = estimateCostUsd(ctx.usage);
-
     logEvent("agent_run_end", {
       run_id:      runId,
       supplier_id: supplierId,
-      status:      "complete",
-      score:       scoreResult.score,
+      mode,
+      status:      "failed",
+      error:       err.message,
       cost_usd:    costUsd,
       duration_ms: Date.now() - startMs,
     });
-
-    return {
-      status:    "complete",
-      scoreId,
-      score:     scoreResult.score,
-      direction: scoreResult.direction,
-      costUsd,
-    };
-    
-  } catch (err) {
-    logEvent("agent_run_end", {
-      run_id:      runId,
-      supplier_id: supplierId,
-      status:      "failed",
-      error:       err.message,
-      duration_ms: Date.now() - startMs,
-    });
+    // Spend still happened; the worker records it on the job.
+    if (err && typeof err === "object") err.costUsd = costUsd;
     throw err;
   }
 }
 
-module.exports = { runAgentLoop };
+module.exports = { runAgentLoop, generateQueries };

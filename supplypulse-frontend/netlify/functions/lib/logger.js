@@ -10,20 +10,16 @@
  *   logEvent("agent_run_complete", { supplier_id, run_id, total_cost_usd, total_latency_ms });
  */
 
-const OPENAI_PRICING = {
-  "gpt-4o":        { input: 2.50 / 1e6, output: 10.00 / 1e6 },
-  "gpt-4o-mini":   { input: 0.15 / 1e6, output:  0.60 / 1e6 },
-};
+const { llmCostUsd } = require("./agent/cost");
 
 function logEvent(event, data) {
   console.log(JSON.stringify({ event, timestamp: new Date().toISOString(), ...data }));
 }
 
 function logLLM({ model, step, supplierId, runId, usage, latencyMs }) {
-  const pricing = OPENAI_PRICING[model] || { input: 0, output: 0 };
   const inputTokens = usage?.prompt_tokens || 0;
   const outputTokens = usage?.completion_tokens || 0;
-  const costUsd = inputTokens * pricing.input + outputTokens * pricing.output;
+  const costUsd = llmCostUsd(model, usage);
   logEvent("llm_call", {
     model,
     step,

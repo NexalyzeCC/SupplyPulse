@@ -8,6 +8,10 @@ export interface Supplier {
   alert_threshold: number;
   slack_webhook: string | null;
   created_at: string;
+  /** Set by trigger when a score row is written (migration 0009). */
+  last_scored_at?: string | null;
+  /** Last time a scan ran, including light checks that wrote no score. */
+  last_checked_at?: string | null;
 }
 
 export interface SupplierScore {

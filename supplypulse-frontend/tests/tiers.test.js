@@ -34,8 +34,9 @@ describe("checkSupplierLimit", () => {
     expect(checkSupplierLimit(active("pro"), 25).allowed).toBe(false);
   });
 
-  it("never blocks enterprise", () => {
-    expect(checkSupplierLimit(active("enterprise"), 10_000).allowed).toBe(true);
+  it("caps enterprise at 150 suppliers", () => {
+    expect(checkSupplierLimit(active("enterprise"), 149).allowed).toBe(true);
+    expect(checkSupplierLimit(active("enterprise"), 150).allowed).toBe(false);
   });
 
   it("treats a lapsed pro user as starter", () => {

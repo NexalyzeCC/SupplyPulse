@@ -95,6 +95,15 @@ exports.handler = async (event) => {
       .eq("user_id", user.id);
     if (suppliersErr) throw suppliersErr;
 
+    // scan_jobs no longer cascade from suppliers (0009 keeps job history for
+    // usage caps and cost accounting), and user_id has no FK — delete them
+    // explicitly so nothing of the account outlives it.
+    const { error: jobsErr } = await supabase
+      .from("scan_jobs")
+      .delete()
+      .eq("user_id", user.id);
+    if (jobsErr) throw jobsErr;
+
     const { error: deleteErr } = await supabase.auth.admin.deleteUser(user.id);
     if (deleteErr) throw deleteErr;
   } catch (err) {

@@ -8,6 +8,7 @@ import { authErrorMessage } from "@/lib/auth-errors";
 import { validatePasswordStrength } from "@/lib/password";
 import { getPublicSiteOrigin } from "@/lib/site-origin";
 import { createClient } from "@/lib/supabase/client";
+import { LEGAL } from "@/lib/legal";
 import PasswordStrengthMeter from "@/components/auth/PasswordStrengthMeter";
 import ResendConfirmationButton from "@/components/auth/ResendConfirmationButton";
 import Turnstile, {
@@ -27,6 +28,7 @@ export default function SignupPage() {
   const [alreadyRegistered, setAlreadyRegistered] = useState(false);
   const [loading, setLoading] = useState(false);
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [agreed, setAgreed] = useState(false);
   const captchaRef = useRef<TurnstileHandle>(null);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -41,6 +43,11 @@ export default function SignupPage() {
 
     if (password !== confirm) {
       setError("Passwords do not match.");
+      return;
+    }
+
+    if (!agreed) {
+      setError("Please accept the Terms of Service and Privacy Policy to continue.");
       return;
     }
 
@@ -59,6 +66,12 @@ export default function SignupPage() {
         // Default templates use this (PKCE). Custom templates link to /confirm.
         emailRedirectTo: `${siteOrigin}/callback`,
         captchaToken: captchaToken ?? undefined,
+        // Copied into user_profiles with a server-side timestamp by the
+        // handle_new_user trigger (migration 0010) as proof of acceptance.
+        data: {
+          terms_version: LEGAL.termsVersion,
+          privacy_version: LEGAL.privacyVersion,
+        },
       },
     });
     captchaRef.current?.reset(); // tokens are single-use
@@ -221,6 +234,28 @@ export default function SignupPage() {
               </button>
             </div>
           </div>
+
+          <label htmlFor="agree" className="flex items-start gap-2 text-sm text-slate-600 dark:text-slate-400">
+            <input
+              id="agree"
+              type="checkbox"
+              required
+              checked={agreed}
+              onChange={(e) => setAgreed(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 rounded border-slate-300 text-blue-600 focus:ring-blue-500 dark:border-slate-600"
+            />
+            <span>
+              I agree to the{" "}
+              <Link href="/terms" target="_blank" className="font-medium text-blue-600 hover:underline dark:text-blue-400">
+                Terms of Service
+              </Link>{" "}
+              and{" "}
+              <Link href="/privacy" target="_blank" className="font-medium text-blue-600 hover:underline dark:text-blue-400">
+                Privacy Policy
+              </Link>
+              , and understand that scores are AI-generated indicators, not advice.
+            </span>
+          </label>
 
           <Turnstile ref={captchaRef} onToken={setCaptchaToken} />
 

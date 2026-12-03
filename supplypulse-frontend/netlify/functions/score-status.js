@@ -86,7 +86,7 @@ exports.handler = async (event) => {
     if (job.status === "queued")  return json(200, { status: "queued" });
     if (job.status === "running") return json(200, { status: "running" });
 
-    if (job.status === "failed") {
+    if (job.status === "failed" || job.status === "canceled") {
       return json(200, {
         status:  "failed",
         message: GENERIC_FAILURE,
@@ -94,17 +94,22 @@ exports.handler = async (event) => {
     }
 
     // ── done — return the score the job produced ─────────────────────────────
-    const { data: score, error: scoreErr } = await supabase
-      .from("supplier_scores")
-      .select("id, score, direction")
-      .eq("id", job.score_id)
-      .maybeSingle();
-
-    if (scoreErr) throw scoreErr;
+    // Light checks that found nothing material finish without a score_id.
+    let score = null;
+    if (job.score_id) {
+      const { data, error: scoreErr } = await supabase
+        .from("supplier_scores")
+        .select("id, score, direction")
+        .eq("id", job.score_id)
+        .maybeSingle();
+      if (scoreErr) throw scoreErr;
+      score = data;
+    }
 
     if (!score) {
-      // Job completed but was skipped by the idempotency guard — fall back to
-      // the latest score so the UI still resolves.
+      // Job completed without a new score (skipped by the idempotency guard,
+      // or a light check found nothing new) — fall back to the latest score
+      // so the UI still resolves.
       const { data: latest } = await supabase
         .from("supplier_scores")
         .select("id, score, direction")

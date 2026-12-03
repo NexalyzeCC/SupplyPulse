@@ -15,10 +15,9 @@
 const { SYSTEM_PROMPT, EXTRACTION_PROMPT } = require("../prompts");
 const { validateSignals } = require("../../validation");
 const { logLLM } = require("../../logger");
-const { getClient, modelFor } = require("../llm");
+const { getClient, modelFor, buildCompletionParams } = require("../llm");
 
-const MODEL = modelFor("fast");
-
+const MAX_TOKENS = 1500;
 
 // ─── Public ───────────────────────────────────────────────────────────────────
 
@@ -35,60 +34,50 @@ async function extractSignals(supplierName, results, ctx = {}) {
   }
 
   const { runId, supplierId } = ctx;
+  const model = modelFor("fast");
   const userPrompt = EXTRACTION_PROMPT(supplierName, results);
 
   const t0 = Date.now();
+  let completion;
   try {
-    const completion = await getClient().chat.completions.create({
-      model:           MODEL,
+    completion = await getClient().chat.completions.create({
+      model,
       response_format: { type: "json_object" },
-      temperature:     0.2,
+      ...buildCompletionParams(model, { temperature: 0.2, maxTokens: MAX_TOKENS }),
       messages: [
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user",   content: userPrompt },
       ],
     });
-
-    logLLM({
-      model:     MODEL,
-      step:      "extract",
-      supplierId,
-      runId,
-      usage:     completion.usage,
-      latencyMs: Date.now() - t0,
-    });
-
-    if (Array.isArray(ctx.usage)) {
-      ctx.usage.push({ model: MODEL, usage: completion.usage });
-    }
-
-
-    const text = completion.choices[0]?.message?.content ?? "[]";
-
-    let parsed;
-    try {
-      parsed = JSON.parse(text);
-    } catch {
-      console.warn("[extractSignals] JSON.parse failed — returning []");
-      return [];
-    }
-
-    // Delegate all validation and normalisation to the shared Zod schema
-    const validated = validateSignals(parsed);
-    console.log(`[extractSignals] Extracted ${validated.length} valid signals`);
-    return validated;
   } catch (err) {
-    logLLM({
-      model:     MODEL,
-      step:      "extract",
-      supplierId,
-      runId,
-      usage:     null,
-      latencyMs: Date.now() - t0,
-    });
+    logLLM({ model, step: "extract", supplierId, runId, usage: null, latencyMs: Date.now() - t0 });
     console.error("[extractSignals] LLM error:", err.message);
-    return [];
+    // Throw rather than return [] — a score built from "no evidence" because
+    // the model call failed would look like a clean bill of health.
+    throw err;
   }
+
+  logLLM({ model, step: "extract", supplierId, runId, usage: completion.usage, latencyMs: Date.now() - t0 });
+  if (Array.isArray(ctx.usage)) {
+    ctx.usage.push({ model, usage: completion.usage });
+  }
+
+  const text = completion.choices[0]?.message?.content;
+  if (!text || !text.trim()) {
+    throw new Error("extractSignals: empty model response");
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error("extractSignals: model response is not valid JSON");
+  }
+
+  // Delegate all validation and normalisation to the shared Zod schema
+  const validated = validateSignals(parsed);
+  console.log(`[extractSignals] Extracted ${validated.length} valid signals`);
+  return validated;
 }
 
 module.exports = { extractSignals };

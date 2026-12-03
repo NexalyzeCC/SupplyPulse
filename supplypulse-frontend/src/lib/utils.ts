@@ -114,6 +114,34 @@ export function formatDate(dateString: string | null | undefined): string {
   });
 }
 
+// ─── Scan status label ────────────────────────────────────────────────────────
+
+/**
+ * "Scored 3 days ago · news checked 2h ago", "Scored 2h ago", or the
+ * fallback. Paid plans run daily light news checks that don't write a score,
+ * so the last-checked time is shown when it's newer than the last score.
+ */
+export function scanStatusLabel({
+  scoredAt,
+  checkedAt,
+  fallback = "Never scanned",
+}: {
+  scoredAt: string | null | undefined;
+  checkedAt?: string | null;
+  fallback?: string;
+}): string {
+  const scored = scoredAt ? new Date(scoredAt).getTime() : NaN;
+  if (isNaN(scored)) return fallback;
+
+  const label = `Scored ${formatDate(scoredAt)}`;
+  const checked = checkedAt ? new Date(checkedAt).getTime() : NaN;
+  // Only mention the check when it's meaningfully later than the score.
+  if (!isNaN(checked) && checked - scored > 60_000) {
+    return `${label} · news checked ${formatDate(checkedAt)}`;
+  }
+  return label;
+}
+
 // ─── Signal severity colour ───────────────────────────────────────────────────
 
 /**

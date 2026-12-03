@@ -63,6 +63,10 @@ function renderLayout({ title, bodyHtml, preheader = "", footerHtml = "" }) {
         <p style="margin:8px 0 0">SupplyPulse · Supplier risk intelligence ·
           <a href="${esc(base)}" style="color:#94a3b8">${esc(base.replace(/^https?:\/\//, ""))}</a>
         </p>
+        <p style="margin:4px 0 0">Scores are AI-generated indicators, not advice ·
+          <a href="${esc(base)}/terms" style="color:#94a3b8">Terms</a> ·
+          <a href="${esc(base)}/privacy" style="color:#94a3b8">Privacy</a>
+        </p>
       </div>
     </div>
   </div>
