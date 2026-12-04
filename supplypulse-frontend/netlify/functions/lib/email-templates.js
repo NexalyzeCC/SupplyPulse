@@ -241,7 +241,115 @@ function digestEmail({ frequency, rows, alertsCount, unsubscribeUrl }) {
   return { subject, html, text };
 }
 
+// ─── Monthly report ──────────────────────────────────────────────────────────
+
+/**
+ * The monthly due-diligence report email: the headline statement and key
+ * numbers, with a link to the full printable report.
+ *
+ * @param {{ report: object, unsubscribeUrl: string }} p  report from lib/report.js
+ */
+function monthlyReportEmail({ report, unsubscribeUrl }) {
+  const base = appUrl();
+  const url = `${base}/reports/${report.month}`;
+  const s = report.summary;
+  const n = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+
+  const subject = `Your ${report.monthLabel} supplier due-diligence report`;
+  const facts = [
+    n(s.suppliers, "supplier") + " monitored",
+    n(s.scans, "scan") + " run",
+    n(s.adverseFindings, "adverse finding"),
+    n(s.pendingMatches, "watchlist match", "watchlist matches") + " awaiting review",
+    n(s.actions, "action") + " recorded",
+  ];
+
+  const html = renderLayout({
+    title: `${report.monthLabel} report`,
+    preheader: report.statement.text,
+    bodyHtml:
+      paragraph(`<strong style="color:#0f172a">${esc(report.statement.text)}</strong>`) +
+      `<ul style="margin:0 0 20px;padding-left:20px;font-size:14px;line-height:1.7;color:#475569">` +
+      facts.map((f) => `<li>${esc(f)}</li>`).join("") +
+      `</ul>` +
+      paragraph("The full report lists every supplier, finding, watchlist checked and action your team took. " +
+        "Open it to print or save it as a PDF for your files or a buyer.") +
+      button(url, "Open the report") +
+      paragraph(`<span style="font-size:12px;color:#94a3b8">Watchlist results are potential name matches, ` +
+        `not determinations. SupplyPulse reports what public sources say; it is not legal advice.</span>`),
+    footerHtml:
+      `<p style="margin:0">You receive this report on the 1st of each month. ` +
+      `<a href="${esc(`${base}/profile`)}" style="color:#94a3b8">Email settings</a> · ` +
+      `<a href="${esc(unsubscribeUrl)}" style="color:#94a3b8">Unsubscribe</a></p>`,
+  });
+
+  const text = [
+    `${report.monthLabel} report`,
+    "",
+    report.statement.text,
+    "",
+    ...facts.map((f) => `- ${f}`),
+    "",
+    `Open the report: ${url}`,
+    "",
+    "Watchlist results are potential name matches, not determinations.",
+    `Unsubscribe: ${unsubscribeUrl}`,
+  ].join("\n");
+
+  return { subject, html, text };
+}
+
+// ─── Day-3 onboarding reminder ───────────────────────────────────────────────
+
+/**
+ * Sent once, ~3 days after signup, when setup isn't finished.
+ *
+ * @param {{ steps: Array<{ key: string, label: string, done: boolean, href: string }> }} p
+ */
+function onboardingReminderEmail({ steps }) {
+  const base = appUrl();
+  const todo = steps.filter((st) => !st.done);
+  const subject = todo.some((st) => st.key === "suppliers")
+    ? "Add your suppliers to start monitoring"
+    : "A few steps left to finish setting up SupplyPulse";
+
+  const list = steps
+    .map((st) => {
+      const mark = st.done ? "&#10003;" : "&#9675;";
+      const color = st.done ? "#16a34a" : "#0f172a";
+      const label = st.done
+        ? esc(st.label)
+        : `<a href="${esc(base + st.href)}" style="color:#2563eb">${esc(st.label)}</a>`;
+      return `<li style="list-style:none;margin:0 0 6px;color:${color}">${mark}&nbsp; ${label}</li>`;
+    })
+    .join("");
+
+  const html = renderLayout({
+    title: "Finish setting up SupplyPulse",
+    preheader: `${todo.length} step${todo.length === 1 ? "" : "s"} left`,
+    bodyHtml:
+      paragraph("You signed up a few days ago. Here is what is left before SupplyPulse can watch your suppliers for you:") +
+      `<ul style="margin:0 0 20px;padding:0;font-size:14px;line-height:1.6">${list}</ul>` +
+      paragraph("The fastest way to start is to import your supplier list as a CSV: every supplier gets " +
+        "screened against the sanctions and forced-labour lists and scanned for news.") +
+      button(`${base}/dashboard`, "Open SupplyPulse") +
+      paragraph(`<span style="font-size:12px;color:#94a3b8">Questions? Just reply to this email.</span>`),
+  });
+
+  const text = [
+    "You signed up for SupplyPulse a few days ago. What is left:",
+    "",
+    ...steps.map((st) => `${st.done ? "[x]" : "[ ]"} ${st.label}${st.done ? "" : ` — ${base}${st.href}`}`),
+    "",
+    `Open SupplyPulse: ${base}/dashboard`,
+  ].join("\n");
+
+  return { subject, html, text };
+}
+
 module.exports = {
+  monthlyReportEmail,
+  onboardingReminderEmail,
   PLAN_NAMES,
   planName,
   planChangeDirection,

@@ -33,9 +33,34 @@ async function kickWorker({ count = 1, caller = "kick-worker" } = {}) {
   );
 }
 
+/**
+ * Fire-and-forget POST to another background function (e.g. watchlist
+ * screening for newly added suppliers). Never throws.
+ */
+async function kickBackground(fnName, body, caller = "kick-background") {
+  const base = process.env.APP_URL ?? process.env.URL;
+  if (!base) return;
+  try {
+    const res = await fetch(`${base}/.netlify/functions/${fnName}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Scheduled-Secret": process.env.SCHEDULED_SECRET ?? "" },
+      body: JSON.stringify(body ?? {}),
+    });
+    if (!res.ok) console.warn(`[${caller}] ${fnName} kick rejected: HTTP ${res.status}`);
+  } catch (err) {
+    console.warn(`[${caller}] ${fnName} kick failed (non-fatal):`, err.message);
+  }
+}
+
+/** Screens just these suppliers against the watchlists, in the background. */
+function kickScreening(supplierIds, caller) {
+  if (!supplierIds?.length) return Promise.resolve();
+  return kickBackground("watchlist-sync-background", { mode: "screen", supplierIds }, caller);
+}
+
 /** How many parallel workers to start for `jobs` queued jobs (~15 jobs each). */
 function workersFor(jobs) {
   return Math.max(1, Math.min(MAX_PARALLEL_KICKS, Math.ceil(jobs / 15)));
 }
 
-module.exports = { kickWorker, workersFor, MAX_PARALLEL_KICKS };
+module.exports = { kickWorker, kickBackground, kickScreening, workersFor, MAX_PARALLEL_KICKS };

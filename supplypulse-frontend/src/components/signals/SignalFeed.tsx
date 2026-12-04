@@ -1,15 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import {
-  Newspaper,
-  Scale,
-  BarChart3,
-  Users,
-  Factory,
-  ExternalLink,
-  Radio,
-} from "lucide-react";
+import { ExternalLink, Radio } from "lucide-react";
+import { CATEGORY_META, categoryMeta } from "@/components/signals/category-meta";
 import { getSignalTypeLabel, formatDate } from "@/lib/utils";
 import type { Signal } from "@/lib/types/types";
 import EmptyState from "@/components/common/EmptyState";
@@ -17,36 +10,7 @@ import SignalBadge from "@/components/signals/SignalBadge";
 
 // ─── Signal type metadata ─────────────────────────────────────────────────────
 
-const TYPE_META: Record<
-  Signal["type"],
-  { icon: React.ElementType; badgeCls: string }
-> = {
-  news: {
-    icon: Newspaper,
-    badgeCls:
-      "bg-blue-50 text-blue-700 ring-1 ring-blue-100 dark:bg-blue-950/40 dark:text-blue-300 dark:ring-blue-900/55",
-  },
-  legal: {
-    icon: Scale,
-    badgeCls:
-      "bg-purple-50 text-purple-700 ring-1 ring-purple-100 dark:bg-purple-950/40 dark:text-purple-300 dark:ring-purple-900/55",
-  },
-  financial: {
-    icon: BarChart3,
-    badgeCls:
-      "bg-orange-50 text-orange-800 ring-1 ring-orange-100 dark:bg-orange-950/35 dark:text-orange-300 dark:ring-orange-900/50",
-  },
-  leadership: {
-    icon: Users,
-    badgeCls:
-      "bg-pink-50 text-pink-800 ring-1 ring-pink-100 dark:bg-pink-950/35 dark:text-pink-300 dark:ring-pink-900/50",
-  },
-  operational: {
-    icon: Factory,
-    badgeCls:
-      "bg-cyan-50 text-cyan-800 ring-1 ring-cyan-100 dark:bg-cyan-950/35 dark:text-cyan-300 dark:ring-cyan-900/50",
-  },
-};
+const TYPE_META = CATEGORY_META;
 
 // ─── Severity sort weight ─────────────────────────────────────────────────────
 
@@ -86,7 +50,7 @@ function ConfidenceBar({ value }: { value: number }) {
 // ─── Signal card ──────────────────────────────────────────────────────────────
 
 function SignalCard({ signal }: { signal: Signal }) {
-  const type = TYPE_META[signal.type];
+  const type = categoryMeta(signal.type);
   const TypeIcon = type.icon;
 
   return (

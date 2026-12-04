@@ -53,6 +53,27 @@ const SupplierImport = z.object({
   dryRun: z.boolean({ error: "must be true or false" }).optional(),
 });
 
+const ActorName = z.string({ error: "is required" }).trim().min(1, "is required").max(100);
+const ActionNote = z.string().trim().max(2000).nullable().optional();
+
+const ActionCreate = z.object({
+  supplierId: Id,
+  subjectType: z.enum(["signal", "screening_match", "supplier"], { error: "must be signal, screening_match or supplier" }),
+  subjectId: Id.nullable().optional(),
+  action: z.enum(["reviewed", "no_action", "action_taken", "escalated", "resolved"], {
+    error: "must be reviewed, no_action, action_taken, escalated or resolved",
+  }),
+  note: ActionNote,
+  actorName: ActorName,
+});
+
+const MatchReview = z.object({
+  matchId: Id,
+  decision: z.enum(["confirmed", "dismissed"], { error: "must be confirmed or dismissed" }),
+  note: ActionNote,
+  actorName: ActorName,
+});
+
 const RecipientCreate = z.object({
   channel: z.enum(["email", "slack"], { error: "must be email or slack" }),
   destination: z.string({ error: "is required" }).trim().min(1, "is required").max(500),
@@ -76,6 +97,8 @@ module.exports = {
   ScoreSupplier,
   SupplierImport,
   MAX_IMPORT_CSV_CHARS,
+  ActionCreate,
+  MatchReview,
   RecipientCreate,
   RecipientResend,
   RecipientToggle,

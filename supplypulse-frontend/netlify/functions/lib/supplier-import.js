@@ -6,6 +6,7 @@
 
 const { parseCsv } = require("./csv");
 const { sanitizeText, sanitizeSupplierName } = require("./sanitize");
+const { coreWords } = require("./names");
 
 const MAX_IMPORT_ROWS = 200;
 const DEFAULT_CRITICALITY = "medium";
@@ -20,13 +21,6 @@ const HEADER_ALIASES = {
   criticality: ["criticality", "importance", "priority"],
   alert_threshold: ["alert threshold", "threshold"],
 };
-
-// Legal-form words dropped when comparing names ("Acme Pvt Ltd" = "Acme Limited").
-const LEGAL_WORDS = new Set([
-  "ltd", "limited", "pvt", "private", "plc", "inc", "incorporated", "llc", "llp",
-  "co", "company", "corp", "corporation", "gmbh", "ag", "sa", "srl", "bv", "nv",
-  "pte", "pty", "sdn", "bhd", "lda", "spa",
-]);
 
 function normaliseHeader(h) {
   return String(h ?? "").replace(/^﻿/, "").toLowerCase().replace(/[_\-/]+/g, " ").replace(/\s+/g, " ").trim();
@@ -44,17 +38,9 @@ function mapHeader(headerRow) {
   return map;
 }
 
-/** Comparison key for a supplier name: case, punctuation and legal form ignored. */
+/** Comparison key for a supplier name: case, accents, punctuation and legal form ignored. */
 function nameKey(name) {
-  const words = String(name ?? "")
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim()
-    .split(" ")
-    .filter(Boolean);
-  const core = words.filter((w) => !LEGAL_WORDS.has(w));
-  return (core.length ? core : words).join(" ");
+  return coreWords(name).join(" ");
 }
 
 function countryKey(country) {

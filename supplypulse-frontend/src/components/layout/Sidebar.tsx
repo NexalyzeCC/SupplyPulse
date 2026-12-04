@@ -6,6 +6,9 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard,
   Plus,
+  Upload,
+  ShieldAlert,
+  FileText,
   Bell,
   ShieldCheck,
   LogOut,
@@ -21,7 +24,10 @@ import { PLANS, type Tier } from "@/lib/plans";
 const NAV_ITEMS = [
   { label: "Dashboard",    href: "/dashboard",      icon: LayoutDashboard },
   { label: "Add Supplier", href: "/suppliers/new",  icon: Plus            },
+  { label: "Import CSV",   href: "/suppliers/import", icon: Upload        },
   { label: "Alerts",       href: "/alerts",          icon: Bell            },
+  { label: "Screening",    href: "/screening",        icon: ShieldAlert   },
+  { label: "Reports",      href: "/reports",          icon: FileText      },
   { label: "Profile",      href: "/profile",         icon: UserCircle      },
 ] as const;
 

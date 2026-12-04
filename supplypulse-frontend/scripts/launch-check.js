@@ -56,6 +56,14 @@ function checkEnv(env) {
     env.EMAIL_TOKEN_SECRET ? `${env.EMAIL_TOKEN_SECRET.length} chars` : "missing");
   add(env.SCAN_LIGHT_MODE !== "0", "Light scan mode on (cost control)", env.SCAN_LIGHT_MODE ?? "unset (on)");
 
+  add(true, "Partner contact on /partners and /pricing (informational)",
+    [`email=${env.NEXT_PUBLIC_PARTNERS_EMAIL ?? "support@supplypulse.online (default)"}`,
+      `WhatsApp=${env.NEXT_PUBLIC_PARTNERS_WHATSAPP ? "set" : "unset (button hidden)"}`].join(", "));
+  add(true, "UN Security Council list (informational)",
+    env.WATCHLIST_ENABLE_UN === "1"
+      ? "enabled: confirm the UN's terms allow commercial reuse"
+      : "off (WATCHLIST_ENABLE_UN not 1)");
+
   add(true, "AI provider / models in use (informational)",
     [`LLM_PROVIDER=${env.LLM_PROVIDER ?? "openai (default)"}`,
       `OPENAI_MODEL_SMART=${env.OPENAI_MODEL_SMART ?? "gpt-4o (default)"}`,

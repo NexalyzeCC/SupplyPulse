@@ -34,6 +34,7 @@ const { sendAlert }       = require("./tools/sendAlert");
 const { logEvent }        = require("../logger");
 const { sanitizeText, sanitizeSupplierName } = require("../sanitize");
 const { estimateCostUsd } = require("./cost");
+const { riskQueries } = require("../risk-categories");
 const { normalizeUrl, lightQuery, shouldEscalate, sameUtcDay } = require("./scan-mode");
 
 /** How far back a light check looks for URLs it has already seen. */
@@ -59,16 +60,9 @@ function getServiceClient() {
  * @param {string} category — e.g. "Electronics" or null
  * @returns {string[]}
  */
+/** 5 searches covering every risk category (lib/risk-categories.js). */
 function generateQueries(name, country, category) {
-  const geo = country  ? ` ${country}` : "";
-  const cat = category ? ` ${category}` : "";
-  return [
-    `${name} financial risk bankruptcy 2025 2026`,
-    `${name}${geo} supply chain disruption news`,
-    `${name} legal regulatory investigation lawsuit`,
-    `${name}${cat} operational issues factory shutdown`,
-    `${name} leadership management controversy`,
-  ];
+  return riskQueries(name, country, category);
 }
 
 /**

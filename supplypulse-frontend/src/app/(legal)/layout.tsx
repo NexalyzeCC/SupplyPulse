@@ -2,7 +2,7 @@ import Link from "next/link";
 import Image from "next/image";
 import SiteFooter from "@/components/layout/SiteFooter";
 
-/** Public layout for /terms, /privacy, /methodology and /contact. */
+/** Public layout for /terms, /privacy, /methodology, /contact, /partners and /pricing. */
 export default function LegalLayout({ children }: { children: React.ReactNode }) {
   // <body> is a flex row; one column wrapper keeps header, page and footer stacked.
   return (

@@ -2,6 +2,8 @@ import Link from "next/link";
 import Image from "next/image";
 
 export const LEGAL_LINKS = [
+  { href: "/pricing",     label: "Pricing" },
+  { href: "/partners",    label: "Design partners" },
   { href: "/terms",       label: "Terms" },
   { href: "/privacy",     label: "Privacy" },
   { href: "/methodology", label: "How scores work" },

@@ -60,21 +60,25 @@ export default function AppShell({ email, tier, auth, children }: AppShellProps)
         ].join(" ")}
       />
 
-      {/* ── Sidebar ── */}
-      <Sidebar
-        email={email}
-        tier={tier}
-        isOpen={sidebarOpen}
-        onClose={() => setSidebarOpen(false)}
-      />
+      {/* ── Sidebar ── (app chrome is hidden when printing, e.g. a monthly report) */}
+      <div className="contents print:hidden">
+        <Sidebar
+          email={email}
+          tier={tier}
+          isOpen={sidebarOpen}
+          onClose={() => setSidebarOpen(false)}
+        />
+      </div>
 
       {/* ── Main column ── */}
-      <div className="flex min-h-screen flex-1 flex-col lg:pl-64">
-        <Header auth={auth} onMenuClick={() => setSidebarOpen(true)} />
-        <main className="flex-1 overflow-y-auto bg-slate-50 p-4 dark:bg-slate-950 sm:p-6">
+      <div className="flex min-h-screen flex-1 flex-col lg:pl-64 print:min-h-0 print:pl-0">
+        <div className="contents print:hidden">
+          <Header auth={auth} onMenuClick={() => setSidebarOpen(true)} />
+        </div>
+        <main className="flex-1 overflow-y-auto bg-slate-50 p-4 dark:bg-slate-950 sm:p-6 print:overflow-visible print:bg-white print:p-0">
           {children}
         </main>
-        <div className="bg-slate-50 dark:bg-slate-950">
+        <div className="bg-slate-50 dark:bg-slate-950 print:hidden">
           <SiteFooter />
         </div>
       </div>

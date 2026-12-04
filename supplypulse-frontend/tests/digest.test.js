@@ -114,6 +114,12 @@ describe("unsubscribe links", () => {
     expect(verifyToken(token, "unsubscribe")).toEqual({ u: "user-42" });
   });
 
+  it("marks monthly-report links so they turn off only that email", () => {
+    const url = digest.unsubscribeUrl("user-42", "report");
+    const token = decodeURIComponent(url.split("token=")[1]);
+    expect(verifyToken(token, "unsubscribe")).toEqual({ u: "user-42", k: "report" });
+  });
+
   it("builds RFC 8058 one-click headers", () => {
     expect(digest.unsubscribeHeaders("https://x/u")).toEqual({
       "List-Unsubscribe": "<https://x/u>",
@@ -135,6 +141,13 @@ describe("email-unsubscribe handler", () => {
     expect(res.statusCode).toBe(200);
     expect(res.body).toContain('method="POST"');
     expect(res.body).toContain("Unsubscribe");
+  });
+
+  it("names the monthly report on a report link", async () => {
+    const token = decodeURIComponent(digest.unsubscribeUrl("user-42", "report").split("token=")[1]);
+    const res = await unsubscribe.handler({ httpMethod: "GET", queryStringParameters: { token } });
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain("monthly report");
   });
 
   it("rejects a POST without a valid token", async () => {

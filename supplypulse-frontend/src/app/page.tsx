@@ -76,6 +76,12 @@ export default async function LandingPage() {
           </Link>
           <div className="flex items-center gap-3">
             <Link
+              href="/pricing"
+              className="hidden text-sm font-medium text-slate-600 transition-colors hover:text-slate-900 sm:inline dark:text-slate-400 dark:hover:text-slate-100"
+            >
+              Pricing
+            </Link>
+            <Link
               href="/login"
               className="text-sm font-medium text-slate-600 transition-colors hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
             >

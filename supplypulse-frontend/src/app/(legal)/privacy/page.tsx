@@ -36,8 +36,9 @@ export default function PrivacyPage() {
           items={[
             <><strong>Account data</strong> — your email address and a securely hashed password (handled by our authentication provider), your plan, and the date and version of the terms you accepted.</>,
             <><strong>Information you add</strong> — supplier names, countries, categories and criticality, alert thresholds, extra alert email addresses (only after their owner confirms them) and Slack webhook URLs.</>,
+            <><strong>Records of your team&rsquo;s work</strong> — the action log (what was done about each finding, the name entered by the person who recorded it, and any note), decisions on watchlist matches, and saved monthly reports.</>,
             <><strong>Billing data</strong> — subscription status and payment-provider customer IDs. Card details are entered on our payment provider&rsquo;s page; we never see or store full card numbers.</>,
-            <><strong>Email records</strong> — which service emails (alerts, digests, verifications, account notices) were sent to which address and when, so we can prevent duplicates and investigate delivery problems.</>,
+            <><strong>Email records</strong> — which service emails (alerts, digests, monthly reports, setup reminders, verifications, account notices) were sent to which address and when, so we can prevent duplicates and investigate delivery problems.</>,
             <><strong>Technical data</strong> — IP addresses (used briefly for rate limiting and abuse prevention), server logs and error reports, and the cookies described below.</>,
           ]}
         />
@@ -51,6 +52,13 @@ export default function PrivacyPage() {
           this only to assess supplier risk for our customers, keep it with the
           score it belongs to, and link to the original source. Our legal basis
           is legitimate interests in supply-chain risk management.
+        </p>
+        <p>
+          We also compare supplier names with official government sanctions and
+          forced-labour lists (US OFAC, US DHS UFLPA Entity List, UK Sanctions
+          List). We store only the entries for companies and other organisations
+          from those lists, not entries for individuals, and show possible
+          matches to the customer who added the supplier.
         </p>
         <p>
           If you are named in such information you can ask us to correct it,
@@ -124,7 +132,8 @@ export default function PrivacyPage() {
         <List
           items={[
             "Account, supplier, score and alert data: for as long as your account is open.",
-            "When you delete your account (Profile → Danger zone) we delete your account, suppliers, scores, signals, alert settings and scan history.",
+            "Action log entries can't be edited or deleted while your account is open, because they serve as your audit trail. Saved monthly reports are kept while your account is open.",
+            "When you delete your account (Profile → Danger zone) we delete your account, suppliers, scores, signals, alert settings, scan history, screening results, action log and saved reports.",
             `Email delivery records: ${LEGAL.emailLogRetentionDays} days.`,
             `Database backups may retain deleted data for up to ${LEGAL.backupRetentionDays} days before it is overwritten.`,
             "Billing records: as long as tax and accounting law requires.",

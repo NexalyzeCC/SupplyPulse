@@ -33,8 +33,10 @@ export default function TermsPage() {
         <p>
           SupplyPulse monitors suppliers you add by searching publicly available
           web and news sources, using AI to extract risk signals, and producing
-          a 0–100 health score, a trend, recommendations and alerts. How this
-          works, and its limits, is described on our{" "}
+          a 0–100 health score, a trend, recommendations and alerts. It also
+          compares supplier names with official sanctions and forced-labour
+          watchlists, keeps a log of the actions your team records, and produces
+          a monthly report. How this works, and its limits, is described on our{" "}
           <Link href="/methodology" className="text-blue-600 underline underline-offset-2 dark:text-blue-400">
             methodology page
           </Link>.
@@ -52,6 +54,8 @@ export default function TermsPage() {
             "are decision-support indicators only — not financial, legal, credit, investment or compliance advice;",
             "are not a credit rating and not a statement of fact about any company or person;",
             "can be incomplete, out of date or wrong, including by confusing companies with similar names;",
+            "include watchlist results that are potential name matches, not determinations: you must confirm or dismiss each one yourself, and SupplyPulse is not a licensed sanctions-screening service;",
+            "include monthly reports that summarise what SupplyPulse found and what your team recorded, not an audit or certification of any supplier;",
             "do not make you or anyone else compliant with any law, regulation or customer requirement.",
           ]}
         />
@@ -109,6 +113,12 @@ export default function TermsPage() {
           <Link href="/privacy" className="text-blue-600 underline underline-offset-2 dark:text-blue-400">
             Privacy Policy
           </Link>.
+        </p>
+        <p>
+          Entries in the action log can&rsquo;t be changed or deleted once
+          recorded, so the log stays a reliable record. You are responsible for
+          what your team writes in it; don&rsquo;t include sensitive personal
+          data in notes.
         </p>
       </Section>
 

@@ -118,6 +118,19 @@ function buildReport(data, { now = new Date(), days = 7 } = {}) {
   out.push(`${active.length} of ${data.users.length}\n`);
   out.push(table(["Plan", "Active"], activeByPlan));
 
+  // ── Screening and action log ─────────────────────────────────────────────
+  const matches = data.matches ?? [];
+  const actions = data.actions ?? [];
+  const matchCount = (status) => matches.filter((m) => m.status === status).length;
+  out.push("## Screening and action log");
+  out.push(table(["Measure", "Now"], [
+    ["Watchlist matches awaiting review", matchCount("pending")],
+    ["Confirmed matches", matchCount("confirmed")],
+    ["Dismissed matches", matchCount("dismissed")],
+    [`Actions recorded this window`, actions.length],
+    [`Accounts that recorded an action this window`, new Set(actions.map((a) => a.user_id)).size],
+  ]));
+
   // ── Scans and cost ───────────────────────────────────────────────────────
   out.push("## Scans");
   const jobKey = (j) => `${j.source} · ${j.mode} · ${j.status}${j.outcome ? ` · ${j.outcome}` : ""}`;
@@ -212,7 +225,7 @@ async function main() {
   const since = new Date(now.getTime() - days * DAY_MS).toISOString();
   const supabase = serviceClient();
 
-  const [users, subs, suppliers, recipients, prefs, jobs, emails] = await Promise.all([
+  const [users, subs, suppliers, recipients, prefs, jobs, emails, matches, actions] = await Promise.all([
     listAllUsers(supabase),
     selectAll(supabase, "user_subscriptions", `user_id, ${PLAN_COLUMNS}`, (q) => q.order("user_id")),
     selectAll(supabase, "suppliers", "id, user_id, created_at, last_scored_at", (q) => q.order("id")),
@@ -222,9 +235,12 @@ async function main() {
       (q) => q.gte("created_at", since).order("id")),
     selectAll(supabase, "email_log", "id, user_id, kind, status, error, created_at",
       (q) => q.gte("created_at", since).order("id")),
+    selectAll(supabase, "screening_matches", "id, user_id, status", (q) => q.order("id")),
+    selectAll(supabase, "supplier_actions", "id, user_id, action, created_at",
+      (q) => q.gte("created_at", since).order("id")),
   ]);
 
-  console.log(buildReport({ users, subs, suppliers, recipients, prefs, jobs, emails }, { now, days }));
+  console.log(buildReport({ users, subs, suppliers, recipients, prefs, jobs, emails, matches, actions }, { now, days }));
 }
 
 if (require.main === module) {

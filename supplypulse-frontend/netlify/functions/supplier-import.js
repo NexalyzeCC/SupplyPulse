@@ -32,7 +32,7 @@ const { enforceRateLimit, LIMITS } = require("./lib/rate-limit");
 const { SupplierImport, MAX_IMPORT_CSV_CHARS } = require("./lib/schemas");
 const { loadPlan } = require("./lib/plan");
 const { planImport } = require("./lib/supplier-import");
-const { kickWorker, workersFor } = require("./lib/kick-worker");
+const { kickWorker, kickScreening, workersFor } = require("./lib/kick-worker");
 const { captureError } = require("./lib/sentry");
 const { TIER_LIMITS } = require("./suppliers");
 
@@ -99,6 +99,9 @@ exports.handler = async (event) => {
       .insert(toInsert.map((s) => ({ ...s, user_id: user.id })))
       .select("id");
     if (insertErr) throw insertErr;
+
+    // Watchlist screening for every new supplier, whatever the plan.
+    await kickScreening((inserted ?? []).map((s) => s.id), "supplier-import");
 
     let scansQueued = 0;
     if (queuesFirstScans(plan)) {

@@ -1,23 +1,6 @@
-import {
-  Newspaper,
-  Scale,
-  BarChart3,
-  Users,
-  Factory,
-  type LucideIcon,
-} from "lucide-react";
+import { categoryMeta } from "@/components/signals/category-meta";
 import { getSeverityColor, getSignalTypeLabel } from "@/lib/utils";
 import type { Signal } from "@/lib/types/types";
-
-// ─── Type icon map ────────────────────────────────────────────────────────────
-
-const TYPE_ICON: Record<Signal["type"], LucideIcon> = {
-  news: Newspaper,
-  legal: Scale,
-  financial: BarChart3,
-  leadership: Users,
-  operational: Factory,
-};
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 
@@ -41,7 +24,7 @@ export default function SignalBadge({
   showIcon = true,
   className = "",
 }: SignalBadgeProps) {
-  const Icon = TYPE_ICON[type];
+  const Icon = categoryMeta(type).icon;
   const sev = getSeverityColor(severity);
 
   return (

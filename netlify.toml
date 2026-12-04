@@ -57,5 +57,17 @@
   function = "send-digest"
   schedule = "0 9-11 * * *"
 
+[[scheduled_functions]]
+  function = "watchlist-cron"
+  schedule = "30 1 * * *"
+
+[[scheduled_functions]]
+  function = "send-monthly-report"
+  schedule = "15 * 1-3 * *"
+
+[[scheduled_functions]]
+  function = "send-onboarding-reminder"
+  schedule = "0 14 * * *"
+
 [[plugins]]
   package = "@netlify/plugin-nextjs"

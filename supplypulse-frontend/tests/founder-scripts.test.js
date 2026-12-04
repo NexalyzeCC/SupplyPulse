@@ -63,6 +63,11 @@ describe("weekly-metrics buildReport", () => {
       { user_id: "p1", kind: "alert", status: "sent", error: null },
       { user_id: "f1", kind: "digest", status: "failed", error: "rate limited" },
     ],
+    matches: [
+      { id: "m1", user_id: "p1", status: "pending" },
+      { id: "m2", user_id: "p1", status: "dismissed" },
+    ],
+    actions: [{ id: "a1", user_id: "p1", action: "reviewed", created_at: "2027-01-16T00:00:00Z" }],
   };
 
   const report = buildReport(data, { now: NOW, days: 7 });
@@ -75,6 +80,12 @@ describe("weekly-metrics buildReport", () => {
     expect(report).toContain("| Tavily 432 | 1 |");
     expect(report).toContain("| rate limited | 1 |");
     expect(report).toMatch(/\| partner1@x\.lk \| partner Teams → 2027-04-15 \| 2 \| 1 \| 2 \| \$0\.06 \| 1 \| 2027-01-17 \| yes \|/);
+  });
+
+  it("counts screening matches and actions", () => {
+    expect(report).toContain("| Watchlist matches awaiting review | 1 |");
+    expect(report).toContain("| Dismissed matches | 1 |");
+    expect(report).toContain("| Actions recorded this window | 1 |");
   });
 
   it("lists grants ending soon", () => {

@@ -1,7 +1,8 @@
 /**
  * /.netlify/functions/email-unsubscribe  (public — no login)
  *
- * Turns the score digest off for the user named in a signed token.
+ * Turns the score digest (or, for a token with k: "report", the monthly
+ * report email) off for the user named in a signed token.
  *   GET  ?token            → page with an "Unsubscribe" button
  *   POST ?token (one-click) or form field `token` → unsubscribes
  *
@@ -32,11 +33,17 @@ const INVALID = () =>
     p(`This unsubscribe link is invalid. You can change email settings on your ` +
       `<a href="${esc(appUrl())}/profile" style="color:#2563eb">profile page</a>.`));
 
-/** @returns {string|null} user id from a valid unsubscribe token */
-function userIdFromToken(token) {
+/** @returns {{ userId: string, kind: "digest"|"report" }|null} from a valid unsubscribe token */
+function readToken(token) {
   const data = verifyToken(token, "unsubscribe");
-  return typeof data?.u === "string" ? data.u : null;
+  if (typeof data?.u !== "string") return null;
+  return { userId: data.u, kind: data.k === "report" ? "report" : "digest" };
 }
+
+const WHAT = {
+  digest: { title: "digests", noun: "SupplyPulse score digests", column: { digest: "off" } },
+  report: { title: "monthly reports", noun: "the SupplyPulse monthly report email", column: { monthly_report: false } },
+};
 
 exports.handler = async (event) => {
   const method = event.httpMethod;
@@ -52,12 +59,14 @@ exports.handler = async (event) => {
     const token =
       event.queryStringParameters?.token ??
       (method === "POST" ? formParams(event).get("token") : null);
-    const userId = userIdFromToken(token);
-    if (!userId) return INVALID();
+    const parsed = readToken(token);
+    if (!parsed) return INVALID();
+    const { userId } = parsed;
+    const what = WHAT[parsed.kind];
 
     if (method === "GET") {
-      return page(200, "Unsubscribe from digests?",
-        p("You'll stop receiving SupplyPulse score digests. Risk alerts are not affected.") +
+      return page(200, `Unsubscribe from ${what.title}?`,
+        p(`You'll stop receiving ${what.noun}. Risk alerts are not affected.`) +
         postButton("/api/email-unsubscribe", { token }, "Unsubscribe"));
     }
 
@@ -65,15 +74,15 @@ exports.handler = async (event) => {
     const { error } = await supabase
       .from("email_preferences")
       .upsert(
-        { user_id: userId, digest: "off", updated_at: new Date().toISOString() },
+        { user_id: userId, ...what.column, updated_at: new Date().toISOString() },
         { onConflict: "user_id" },
       );
     // 23503 = the account no longer exists, which is as unsubscribed as it gets.
     if (error && error.code !== "23503") throw error;
 
     return page(200, "You're unsubscribed",
-      p("You won't receive SupplyPulse score digests anymore. Risk alerts are not affected.") +
-      p(`Changed your mind? Turn digests back on from your ` +
+      p(`You won't receive ${what.noun} anymore. Risk alerts are not affected.`) +
+      p(`Changed your mind? Turn ${what.title} back on from your ` +
         `<a href="${esc(appUrl())}/profile" style="color:#2563eb">profile page</a>.`));
   } catch (err) {
     captureError(err, { fn: "email-unsubscribe" });

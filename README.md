@@ -61,6 +61,8 @@ Create **`supplypulse-frontend/.env.local`** (never commit real secrets).
 | `EMAIL_TOKEN_SECRET` | ≥32-char secret that signs unsubscribe/verification links |
 | `EMAIL_DAILY_BUDGET` | Daily send cap (default 100 = Resend free tier); digests pause near it |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Cloudflare Turnstile site key for the CAPTCHA on signup/login/password reset. Unset = no widget (local dev). Test key: `1x00000000000000000000AA`. The matching secret goes in Supabase → Auth → Bot and Abuse Protection |
+| `NEXT_PUBLIC_PARTNERS_EMAIL` | Optional. Contact address on `/partners` and `/pricing` (default `support@supplypulse.online`) |
+| `NEXT_PUBLIC_PARTNERS_WHATSAPP` | Optional. WhatsApp number (digits, international format) for the "WhatsApp us" button on `/partners`; unset hides it |
 | `NEXT_PUBLIC_CSP_REPORT_ONLY` | Optional. `true` sends the Content-Security-Policy as report-only (for trying it on a deploy preview). Remove to enforce |
 
 **Required for Netlify Functions** (local: `.env` in repo root **or** `netlify dev`/`netlify env`; production: Netlify UI)
@@ -97,6 +99,13 @@ Create **`supplypulse-frontend/.env.local`** (never commit real secrets).
 | `TAVILY_SEARCH_DEPTH` | Optional. `basic` (default, 1 credit) or `advanced` (2 credits) |
 | `TAVILY_USD_PER_CREDIT` / `SERPER_USD_PER_QUERY` | Optional. Search prices used for `scan_jobs.cost_usd` (defaults 0.008 / 0.001) |
 | `SCAN_LIGHT_MODE` | Optional. `0` turns off daily light news checks and goes back to daily full scans for paid plans (rollback switch) |
+
+**Watchlist screening**
+
+| Variable | Description |
+|----------|-------------|
+| `WATCHLIST_ENABLE_UN` | Optional. `1` adds the UN Security Council Consolidated List. Off by default until its terms of reuse are confirmed |
+| `WATCHLIST_URL_<LIST>_<FILE>` | Optional. Override a list download URL (e.g. `WATCHLIST_URL_UK_CSV`); see `lib/screening/sources.js` |
 
 **Alerts**
 
@@ -164,7 +173,17 @@ Founder scripts use the service-role key. Run them from the **repo root** with p
 1. Connect the Git repository to Netlify.
 2. Ensure build settings match [`netlify.toml`](netlify.toml): **base directory** `supplypulse-frontend`, build command `npm run build`.
 3. Set all required environment variables in the Netlify site (especially Supabase service role and AI/Stripe secrets).
-4. **Scheduled function:** [`scheduled-scan`](supplypulse-frontend/netlify/functions/scheduled-scan.js) runs on the cron defined in `netlify.toml` (`0 6 * * *` UTC unless you change it).
+4. **Apply database migrations before deploying** code that needs them (`npx supabase db push`, or paste each new file from `supabase/migrations/` into the SQL editor in order).
+5. **Scheduled functions** (UTC; each schedule is in `netlify.toml` and in the function's `schedule(...)` call):
+
+   | Function | Schedule | What it does |
+   |----------|----------|--------------|
+   | `scheduled-scan` | `0 6 * * *` | Queues the daily light checks and weekly full scores |
+   | `scan-worker-cron` | `*/10 * * * *` | Re-kicks the scan worker for lost kicks and retries |
+   | `send-digest` | `0 9-11 * * *` | Score digests (weekly on Mondays, daily for paid plans) |
+   | `watchlist-cron` | `30 1 * * *` | Downloads the watchlists and re-screens every supplier |
+   | `send-monthly-report` | `15 * 1-3 * *` | Saves last month's report per user and emails a link |
+   | `send-onboarding-reminder` | `0 14 * * *` | One setup reminder to accounts 3–5 days old with setup unfinished |
 
 ---
 
@@ -175,6 +194,8 @@ Founder scripts use the service-role key. Run them from the **repo root** with p
 - **Security:** see [Security](#security) below.
 - **Scoring:** `score-supplier` runs an agent loop (search tools + OpenAI), persists scores/signals, and can trigger **`sendAlert`** (Resend + per-supplier Slack webhook URL stored in DB).
 - **Stripe:** Checkout, billing portal, and webhook handlers update subscription tier in Supabase.
+- **Watchlist screening:** `watchlist-sync-background` downloads OFAC SDN and Consolidated, the DHS UFLPA Entity List and the UK Sanctions List (UN optional) and matches supplier names against them. Results are potential name matches that a person confirms or dismisses (`screening` function, `/screening` page).
+- **Action log and reports:** `supplier_actions` is append-only (no UPDATE/DELETE even for the service role). `/reports` shows a monthly due-diligence report per month, saved as a snapshot in `monthly_reports`.
 
 ---
 

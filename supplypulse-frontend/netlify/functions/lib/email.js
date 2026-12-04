@@ -5,7 +5,7 @@ const { captureError } = require("./sentry");
 const { logEvent } = require("./logger");
 const { appUrl } = require("./email-layout");
 
-// Must match the CHECK constraint on email_log.kind (migration 0007).
+// Must match the CHECK constraint on email_log.kind (migrations 0007, 0017).
 const KINDS = new Set([
   "alert",
   "recipient_verify",
@@ -13,6 +13,8 @@ const KINDS = new Set([
   "digest",
   "plan_changed",
   "account_deleted",
+  "monthly_report",      // migration 0017
+  "onboarding_reminder", // migration 0017
 ]);
 
 const DEFAULT_DAILY_BUDGET = 100; // Resend free plan: 100 emails/day
@@ -202,7 +204,8 @@ async function sendWithRetry(resend, payload, retryDelayMs) {
  *
  * @param {{
  *   to: string, subject: string, html: string, text?: string,
- *   kind: "alert"|"recipient_verify"|"welcome"|"digest"|"plan_changed"|"account_deleted",
+ *   kind: "alert"|"recipient_verify"|"welcome"|"digest"|"plan_changed"|"account_deleted"
+ *         |"monthly_report"|"onboarding_reminder",
  *   userId?: string|null,     // owner, for email_log
  *   dedupeKey?: string|null,  // same key → sent at most once
  *   from?: string, replyTo?: string,

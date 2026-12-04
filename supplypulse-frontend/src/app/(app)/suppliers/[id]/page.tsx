@@ -23,6 +23,10 @@ import {
   scoreDelta,
 } from "@/lib/utils";
 import type { Signal, SupplierScore } from "@/lib/types/types";
+import { COVERAGE_WINDOW_DAYS, toCoverage } from "@/lib/coverage";
+import CoverageBadge from "@/components/suppliers/CoverageBadge";
+import ScreeningPanel from "@/components/screening/ScreeningPanel";
+import ActivityPanel from "@/components/actions/ActivityPanel";
 
 // ─── Data fetching ────────────────────────────────────────────────────────────
 
@@ -72,11 +76,19 @@ async function getSupplierDetail(id: string) {
         .order("confidence", { ascending: false })
     : { data: [] };
 
+  const { data: coverageRows } = await supabase.rpc("supplier_coverage", { p_days: COVERAGE_WINDOW_DAYS });
+  const { data: { user } } = await supabase.auth.getUser();
+
+  const coverageRow = ((coverageRows ?? []) as Array<{ supplier_id: string; signals: number; sources: number }>)
+    .find((r) => r.supplier_id === id);
+
   return {
     supplier,
     allScores,
     latestScore,
     signals: (signals ?? []) as Signal[],
+    coverage: coverageRows ? toCoverage(coverageRow) : null,
+    actorDefault: user?.email ?? "",
   };
 }
 
@@ -92,7 +104,7 @@ export default async function SupplierDetailPage({
 
   if (!detail) notFound();
 
-  const { supplier, allScores, latestScore, signals } = detail;
+  const { supplier, allScores, latestScore, signals, coverage, actorDefault } = detail;
 
   const colors = latestScore ? getScoreColor(latestScore.score) : null;
   const tier = latestScore ? getScoreTier(latestScore.score) : null;
@@ -184,6 +196,12 @@ export default async function SupplierDetailPage({
                 </div>
               )}
 
+              {latestScore && coverage && (
+                <div className="mt-3">
+                  <CoverageBadge coverage={coverage} detailed />
+                </div>
+              )}
+
               {/* Last scanned */}
               <p className="mt-2 flex items-center gap-1 text-xs text-slate-400 dark:text-slate-500">
                 <Clock className="h-3 w-3 shrink-0" />
@@ -260,6 +278,12 @@ export default async function SupplierDetailPage({
         {/* ── Right column: signals + recommendations ── */}
         <div className="space-y-6 lg:col-span-5">
           <SignalFeed signals={signals} />
+          <ScreeningPanel supplierId={supplier.id} defaultActor={actorDefault} />
+          <ActivityPanel
+            supplierId={supplier.id}
+            defaultActor={actorDefault}
+            findings={signals.map((s) => ({ id: s.id, label: `${s.severity.toUpperCase()} · ${s.summary}` }))}
+          />
           <RecommendationPanel
             recommendations={latestScore?.recommendations ?? null}
             threshold={supplier.alert_threshold}

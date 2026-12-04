@@ -10,6 +10,13 @@
  */
 
 const { sanitizeText, sanitizeUrl } = require("../sanitize");
+const { RISK_CATEGORIES } = require("../risk-categories");
+
+/** "- forced_labour (Forced labour): forced, bonded …" — one line per category. */
+const CATEGORY_GUIDE = RISK_CATEGORIES
+  .map((c) => `- ${c.key} (${c.label}): ${c.description}`)
+  .join("\n");
+const CATEGORY_UNION = RISK_CATEGORIES.map((c) => `"${c.key}"`).join(" | ");
 
 // ─── Agent persona ────────────────────────────────────────────────────────────
 
@@ -74,7 +81,7 @@ ${truncated}
 
 Return a JSON array of signal objects. Each object must have:
 {
-  "type":         "news" | "financial" | "legal" | "operational" | "leadership",
+  "type":         ${CATEGORY_UNION},
   "severity":     "low" | "medium" | "high" | "critical",
   "summary":      "<1-2 sentence description of the specific signal>",
   "source_url":   "<URL from results above, or null>",
@@ -82,6 +89,9 @@ Return a JSON array of signal objects. Each object must have:
   "signal_date":  "<YYYY-MM-DD if discernible, or null>",
   "confidence":   <integer 0-100>
 }
+
+Risk categories for "type" — pick the most specific one:
+${CATEGORY_GUIDE}
 
 Rules:
 - Only include signals directly relevant to the supplier above.
@@ -150,4 +160,4 @@ Scoring guidance:
 Produce 3-5 recommendations ordered by priority. Return only the JSON object.`;
 }
 
-module.exports = { SYSTEM_PROMPT, EXTRACTION_PROMPT, SYNTHESIS_PROMPT };
+module.exports = { SYSTEM_PROMPT, EXTRACTION_PROMPT, SYNTHESIS_PROMPT, CATEGORY_GUIDE };

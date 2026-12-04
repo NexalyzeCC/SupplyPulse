@@ -1,4 +1,5 @@
 import type { Supplier } from "@/lib/types/types";
+import { RISK_CATEGORY_KEYS } from "@/lib/risk-categories";
 
 // ─── Supplier categories ──────────────────────────────────────────────────────
 
@@ -85,13 +86,8 @@ export const SCORE_TIERS = {
 
 // ─── Signal types ─────────────────────────────────────────────────────────────
 
-export const SIGNAL_TYPES = [
-  "news",
-  "legal",
-  "financial",
-  "leadership",
-  "operational",
-] as const;
+/** Risk categories — single list in src/lib/risk-categories.ts. */
+export const SIGNAL_TYPES = RISK_CATEGORY_KEYS;
 
 export const SIGNAL_SEVERITIES = ["low", "medium", "high", "critical"] as const;
 

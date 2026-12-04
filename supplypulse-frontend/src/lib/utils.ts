@@ -1,5 +1,6 @@
 import { TrendingUp, TrendingDown, Minus, type LucideIcon } from "lucide-react";
 import type { Signal, SupplierScore } from "@/lib/types/types";
+import { categoryLabel } from "@/lib/risk-categories";
 
 // ─── Score colour ─────────────────────────────────────────────────────────────
 
@@ -186,14 +187,7 @@ export function getSeverityColor(severity: Signal["severity"]) {
 // ─── Signal type label ────────────────────────────────────────────────────────
 
 export function getSignalTypeLabel(type: Signal["type"]): string {
-  const labels: Record<Signal["type"], string> = {
-    news: "News",
-    legal: "Legal",
-    financial: "Financial",
-    leadership: "Leadership",
-    operational: "Operational",
-  };
-  return labels[type] ?? type;
+  return categoryLabel(type);
 }
 
 // ─── Criticality colour ───────────────────────────────────────────────────────

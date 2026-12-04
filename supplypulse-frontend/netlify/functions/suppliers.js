@@ -24,6 +24,7 @@ const {
 const { enforceRateLimit, LIMITS } = require("./lib/rate-limit");
 const { SupplierCreate, SupplierUpdate } = require("./lib/schemas");
 const { PLAN_COLUMNS, effectiveTier } = require("./lib/plan");
+const { kickScreening } = require("./lib/kick-worker");
 const {
   sanitizeText,
   sanitizeSupplierName,
@@ -179,6 +180,8 @@ exports.handler = async (event) => {
         .single();
 
       if (error) throw error;
+      // Watchlist screening for the new supplier (results within a minute).
+      await kickScreening([data.id], "suppliers");
       return json(201, data);
     }
 
@@ -246,6 +249,7 @@ exports.handler = async (event) => {
         .single();
 
       if (error) throw error;
+      if (updates.name !== undefined) await kickScreening([data.id], "suppliers");
       return json(200, data);
     }
 
