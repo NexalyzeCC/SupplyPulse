@@ -197,6 +197,9 @@ function buildAlertEmail(supplier, scoreResult, signals) {
               </tr>
             </table>
 
+            <!-- Change since the previous score -->
+            ${deltaLine}
+
             <!-- Summary -->
             <h3 style="margin:0 0 8px;font-size:14px;font-weight:600;color:#0f172a;text-transform:uppercase;letter-spacing:0.05em;">
               Risk Summary

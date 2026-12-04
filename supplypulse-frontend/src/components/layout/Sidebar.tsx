@@ -10,7 +10,6 @@ import {
   ShieldAlert,
   FileText,
   Bell,
-  ShieldCheck,
   LogOut,
   ChevronRight,
   UserCircle,

@@ -25,8 +25,18 @@ function sanitizeText(input, max = 200) {
     .slice(0, max);
 }
 
+// Letters, combining marks and digits in any script ("Société Générale",
+// "华为", "ශ්‍රී ලංකා"), the zero-width (non-)joiners Sinhala and Indic
+// spellings need, and the punctuation company names use: - . , & ( ) _ ' ’ / +
+// (A/S, Levi's, C+A). Double quotes stay out: the name is quoted in search
+// queries and in a prompt attribute.
+const SUPPLIER_NAME_DISALLOWED = /[^\p{L}\p{M}\p{N}\s‌‍\-.,&()_'’/+]/gu;
+
 function sanitizeSupplierName(name) {
-  return sanitizeText(name, 100).replace(/[^\w\s\-.,&()]/g, "");
+  return sanitizeText(name, 100)
+    .replace(SUPPLIER_NAME_DISALLOWED, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function sanitizeUrl(url) {

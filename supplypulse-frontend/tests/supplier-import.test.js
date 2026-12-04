@@ -102,7 +102,7 @@ describe("planImport", () => {
   it("sanitises names and never imports extra columns", () => {
     const r = planImport("name,slack_webhook,user_id\n<b>Acme</b>,https://evil.example,someone-else\n", ctx());
     expect(r.toInsert).toEqual([{
-      name: "bAcmeb", country: null, category: null, criticality: "medium", alert_threshold: 40,
+      name: "bAcme/b", country: null, category: null, criticality: "medium", alert_threshold: 40,
     }]);
   });
 
