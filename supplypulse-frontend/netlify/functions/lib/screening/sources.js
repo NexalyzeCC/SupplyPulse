@@ -82,16 +82,21 @@ const ofacValue = (s) => {
   return v === "-0-" ? "" : v;
 };
 
+const NAMED_ENTITIES = {
+  nbsp: " ", amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", rsquo: "'", lsquo: "'",
+};
+
+/**
+ * Decodes HTML/XML entities in one pass, so "&amp;lt;" becomes "&lt;", not
+ * "<" (decoding &amp; first and then the rest would unescape twice).
+ * Unknown names and out-of-range code points are left as they are.
+ */
 function decodeEntities(s) {
-  return String(s ?? "")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;|&rsquo;|&lsquo;/g, "'")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)));
+  return String(s ?? "").replace(/&(#\d+|#x[0-9a-f]+|[a-z]+);/gi, (match, ref) => {
+    if (ref[0] !== "#") return NAMED_ENTITIES[ref.toLowerCase()] ?? match;
+    const code = ref[1] === "x" || ref[1] === "X" ? parseInt(ref.slice(2), 16) : Number(ref.slice(1));
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+  });
 }
 
 const stripTags = (html) => clean(decodeEntities(String(html ?? "").replace(/<[^>]*>/g, " ")));

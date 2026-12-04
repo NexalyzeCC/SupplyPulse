@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
 const { parseArgs } = require("../scripts/grant-plan");
-const { buildReport } = require("../scripts/weekly-metrics");
+const { buildReport, table } = require("../scripts/weekly-metrics");
 const { checkEnv } = require("../scripts/launch-check");
 
 const NOW = new Date("2027-01-18T08:00:00Z");
@@ -120,5 +120,13 @@ describe("launch-check checkEnv", () => {
       "EMAIL_DAILY_BUDGET raised above the free 100/day",
       "Stripe checkout hidden (NEXT_PUBLIC_CHECKOUT_ENABLED not 1)",
     ]);
+  });
+});
+
+describe("weekly-metrics table", () => {
+  it("escapes backslashes before pipes and keeps each row on one line", () => {
+    const out = table(["Error", "Jobs"], [[String.raw`path C:\tmp\ `.trim(), 1], ["a | b\nnext", 2]]);
+    expect(out.split("\n")[2]).toBe(String.raw`| path C:\\tmp\\ | 1 |`);
+    expect(out.split("\n")[3]).toBe(String.raw`| a \| b next | 2 |`);
   });
 });

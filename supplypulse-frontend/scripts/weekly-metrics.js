@@ -27,7 +27,10 @@ const within = (iso, sinceMs) => Boolean(iso) && Date.parse(iso) >= sinceMs;
 
 function table(head, rows) {
   if (rows.length === 0) return "_none_\n";
-  const line = (cells) => `| ${cells.map((c) => String(c ?? "").replace(/\|/g, "\\|")).join(" | ")} |`;
+  // Backslashes first, then pipes, so a value ending in "\" can't swallow
+  // the escape; newlines would end the table row.
+  const cell = (c) => String(c ?? "").replace(/\\/g, "\\\\").replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+  const line = (cells) => `| ${cells.map(cell).join(" | ")} |`;
   return [line(head), line(head.map(() => "---")), ...rows.map(line)].join("\n") + "\n";
 }
 
@@ -250,4 +253,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { buildReport, planBucket, parseDays };
+module.exports = { buildReport, planBucket, parseDays, table };

@@ -243,3 +243,16 @@ describe("watchlist-sync-background parseRequest", () => {
     expect(parseRequest("{")).toBeNull();
   });
 });
+
+describe("decodeEntities", () => {
+  it("decodes named and numeric entities once, never twice", () => {
+    expect(sources.decodeEntities("A &amp; B &lt;Ltd&gt; &#39;x&#x27; &nbsp;")).toBe("A & B <Ltd> 'x'  ");
+    expect(sources.decodeEntities("&amp;lt;")).toBe("&lt;");
+    expect(sources.decodeEntities("&#38;lt;")).toBe("&lt;");
+    expect(sources.decodeEntities("&amp;#60;")).toBe("&#60;");
+  });
+
+  it("leaves unknown names and invalid code points alone", () => {
+    expect(sources.decodeEntities("&bogus; &#0; &#x110000;")).toBe("&bogus; &#0; &#x110000;");
+  });
+});
