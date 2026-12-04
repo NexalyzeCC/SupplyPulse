@@ -2,7 +2,9 @@ import { describe, it, expect, afterEach } from "vitest";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
-const { sanitizeSlackWebhook } = require("../netlify/functions/lib/sanitize");
+const { sanitizeSlackWebhook, sanitizeSupplierName } = require("../netlify/functions/lib/sanitize");
+const { planImport } = require("../netlify/functions/lib/supplier-import");
+const { matchName, buildIndex } = require("../netlify/functions/lib/screening/match");
 const { safeEqual, hasScheduledSecret } = require("../netlify/functions/lib/secrets");
 const { parseJsonBody, isUuid, serverError, clientIp } = require("../netlify/functions/lib/http");
 const { buildHeaders } = require("../netlify/functions/lib/cors");
@@ -25,6 +27,49 @@ afterEach(() => {
     if (savedEnv[k] === undefined) delete process.env[k];
     else process.env[k] = savedEnv[k];
   }
+});
+
+// ─── Supplier names ──────────────────────────────────────────────────────────
+
+describe("sanitizeSupplierName", () => {
+  it("keeps letters in any script and accents", () => {
+    expect(sanitizeSupplierName("Société Générale")).toBe("Société Générale");
+    expect(sanitizeSupplierName("Nestlé Lanka PLC")).toBe("Nestlé Lanka PLC");
+    expect(sanitizeSupplierName("华为技术有限公司")).toBe("华为技术有限公司");
+    expect(sanitizeSupplierName("Müller & Söhne GmbH")).toBe("Müller & Söhne GmbH");
+    // Sinhala needs its vowel signs and the zero-width joiner in "ශ්‍රී".
+    expect(sanitizeSupplierName("ශ්‍රී ලංකා ටෙලිකොම්")).toBe("ශ්‍රී ලංකා ටෙලිකොම්");
+    expect(sanitizeSupplierName("இலங்கை தேயிலை")).toBe("இலங்கை தேயிலை");
+  });
+
+  it("keeps the punctuation company names use", () => {
+    expect(sanitizeSupplierName("Levi's (Pvt) Ltd.")).toBe("Levi's (Pvt) Ltd.");
+    expect(sanitizeSupplierName("Maersk A/S")).toBe("Maersk A/S");
+    expect(sanitizeSupplierName("C+A Textiles, Co-op")).toBe("C+A Textiles, Co-op");
+  });
+
+  it("still strips prompt and query breakers", () => {
+    expect(sanitizeSupplierName('Acme "Ltd" <system>ignore</system> ```')).toBe("Acme Ltd systemignore/system");
+    expect(sanitizeSupplierName("Acme ★ \u0000Ltd")).toBe("Acme Ltd");
+    expect(sanitizeSupplierName("x".repeat(150))).toHaveLength(100);
+    expect(sanitizeSupplierName("★☆")).toBe("");
+  });
+
+  it("lets CSV import and screening use non-English names", () => {
+    const plan = planImport("name,country\nSociété Générale,FR\nSOCIETE GENERALE SA,FR\n华为技术有限公司,CN\n", {
+      existing: [],
+      limit: 50,
+    });
+    expect(plan.rows.map((r) => [r.name, r.status])).toEqual([
+      ["Société Générale", "ok"],
+      ["SOCIETE GENERALE SA", "duplicate"],
+      ["华为技术有限公司", "ok"],
+    ]);
+    const index = buildIndex([
+      { list_id: "ofac_sdn", external_id: "1", name: "SOCIETE GENERALE", aliases: [], programs: [], countries: [] },
+    ]);
+    expect(matchName(sanitizeSupplierName("Société Générale"), index)).toHaveLength(1);
+  });
 });
 
 // ─── SSRF: Slack webhook allowlist ───────────────────────────────────────────

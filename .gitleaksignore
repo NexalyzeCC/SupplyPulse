@@ -1,0 +1,7 @@
+# Findings reviewed and accepted. One fingerprint per line (commit:file:rule:line).
+#
+# Next.js server-actions encryptionKey in a build artefact (.next/) committed by
+# mistake on 2026-05-16, in the old supplypulse/ folder that no longer exists.
+# Next generates this key randomly at every build and NEXT_SERVER_ACTIONS_ENCRYPTION_KEY
+# is not set anywhere, so it is not a credential for any service; nothing to rotate.
+36501328b27223910b797b81c2eb1bc960bb4b6e:supplypulse/.next/server/server-reference-manifest.json:generic-api-key:4
