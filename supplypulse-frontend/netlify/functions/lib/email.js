@@ -5,7 +5,7 @@ const { captureError } = require("./sentry");
 const { logEvent } = require("./logger");
 const { appUrl } = require("./email-layout");
 
-// Must match the CHECK constraint on email_log.kind (migration 0007).
+// Must match the CHECK constraint on email_log.kind (migrations 0007, 0017).
 const KINDS = new Set([
   "alert",
   "recipient_verify",
@@ -13,6 +13,8 @@ const KINDS = new Set([
   "digest",
   "plan_changed",
   "account_deleted",
+  "monthly_report",      // migration 0017
+  "onboarding_reminder", // migration 0017
 ]);
 
 const DEFAULT_DAILY_BUDGET = 100; // Resend free plan: 100 emails/day
@@ -23,8 +25,21 @@ const RATE_LIMIT_RETRY_MS = 1100; // Resend default limit is 2 requests/second
 
 // ─── Config helpers ──────────────────────────────────────────────────────────
 
+let warnedFallbackFrom = false;
+
 function defaultFrom() {
-  return process.env.EMAIL_FROM || DEFAULT_FROM;
+  if (process.env.EMAIL_FROM) return process.env.EMAIL_FROM;
+  // onboarding@resend.dev only delivers to the Resend account owner, so in
+  // production every other recipient silently gets nothing.
+  if (!warnedFallbackFrom) {
+    warnedFallbackFrom = true;
+    console.warn(
+      "[email] EMAIL_FROM is not set — using onboarding@resend.dev, which only " +
+      "delivers to the Resend account owner. Set a verified supplypulse.online sender.",
+    );
+    captureError(new Error("EMAIL_FROM not set; using Resend test sender"), { fn: "email" });
+  }
+  return DEFAULT_FROM;
 }
 
 function dailyBudget() {
@@ -189,7 +204,8 @@ async function sendWithRetry(resend, payload, retryDelayMs) {
  *
  * @param {{
  *   to: string, subject: string, html: string, text?: string,
- *   kind: "alert"|"recipient_verify"|"welcome"|"digest"|"plan_changed"|"account_deleted",
+ *   kind: "alert"|"recipient_verify"|"welcome"|"digest"|"plan_changed"|"account_deleted"
+ *         |"monthly_report"|"onboarding_reminder",
  *   userId?: string|null,     // owner, for email_log
  *   dedupeKey?: string|null,  // same key → sent at most once
  *   from?: string, replyTo?: string,

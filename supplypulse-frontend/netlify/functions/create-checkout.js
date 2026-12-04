@@ -4,6 +4,10 @@
  * Starts a Stripe Checkout session for the authenticated user. Users who
  * already have an active subscription are sent to the billing portal instead
  * (409) so they can't end up paying for two subscriptions.
+ *
+ * Off unless NEXT_PUBLIC_CHECKOUT_ENABLED=1 (the same variable hides the
+ * upgrade buttons in the UI): until payments move to Paddle, upgrades go
+ * through partner access or manual invoices (scripts/grant-plan.js).
  */
 
 const { z } = require("zod");
@@ -27,6 +31,10 @@ const supabase = createClient(
   process.env.SUPABASE_URL,
   process.env.SUPABASE_SERVICE_ROLE_KEY
 );
+
+function checkoutEnabled() {
+  return process.env.NEXT_PUBLIC_CHECKOUT_ENABLED === "1";
+}
 
 /** True when the row describes a live, paid Stripe subscription. */
 function hasActiveSubscription(row) {
@@ -64,6 +72,10 @@ exports.handler = async (event) => {
 
   const limited = await enforceRateLimit(`u:${user.id}:create-checkout`, LIMITS.billing);
   if (limited) return limited;
+
+  if (!checkoutEnabled()) {
+    return json(503, { error: "Online checkout isn't available yet. Contact us to upgrade." });
+  }
 
   const parsed = parseJsonBody(event, CheckoutBody);
   if (parsed.response) return parsed.response;
@@ -109,3 +121,4 @@ exports.handler = async (event) => {
 };
 
 exports.hasActiveSubscription = hasActiveSubscription;
+exports.checkoutEnabled = checkoutEnabled;

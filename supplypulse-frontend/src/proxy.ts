@@ -6,7 +6,7 @@ import { buildCsp, createNonce, CSP_RESPONSE_HEADER } from "@/lib/csp";
 // The single auth gate (Next 16 renamed middleware.ts → proxy.ts).
 
 // Routes that require authentication
-const PROTECTED_PREFIXES = ["/dashboard", "/suppliers", "/alerts", "/profile"];
+const PROTECTED_PREFIXES = ["/dashboard", "/suppliers", "/alerts", "/profile", "/screening", "/reports"];
 
 // Routes that are always public
 const PUBLIC_ROUTES = new Set([
@@ -22,6 +22,9 @@ const PUBLIC_ROUTES = new Set([
   "/privacy",
   "/methodology",
   "/contact",
+  // Public marketing pages (same layout group).
+  "/partners",
+  "/pricing",
 ]);
 
 function isProtected(pathname: string): boolean {

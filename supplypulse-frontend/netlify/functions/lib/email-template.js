@@ -6,6 +6,7 @@
  *   buildSlackPayload(supplier, scoreResult, signals) → Slack Block Kit object
  */
 const { appUrl, esc } = require("./email-layout");
+const { categoryIcon, categoryLabel } = require("./risk-categories");
 
 // ─── Shared helpers ───────────────────────────────────────────────────────────
 
@@ -52,13 +53,7 @@ function severityBg(severity) {
 }
 
 function signalTypeIcon(type) {
-  return {
-    news:          "📰",
-    financial:     "📊",
-    legal:         "⚖️",
-    operational:   "⚙️",
-    leadership:    "👥",
-  }[type] ?? "🔍";
+  return categoryIcon(type);
 }
 /** Pick the top 3 signals sorted by severity then confidence. */
 function topSignals(signals) {
@@ -107,7 +102,7 @@ function buildAlertEmail(supplier, scoreResult, signals) {
                            background:${severityBg(s.severity)};color:${severityColor(s.severity)};">
                 ${esc(s.severity)}
               </span>
-              <span style="font-size:11px;color:#94a3b8;margin-left:6px;text-transform:capitalize;">${esc(s.type)}</span>
+              <span style="font-size:11px;color:#94a3b8;margin-left:6px;text-transform:capitalize;">${esc(categoryLabel(s.type))}</span>
             </div>
             <p style="margin:0 0 4px;font-size:13px;color:#334155;line-height:1.5;">${esc(s.summary)}</p>
             ${s.source_url ? `
@@ -278,7 +273,7 @@ function buildSlackPayload(supplier, scoreResult, signals) {
   const severityEmoji = { critical: "🔴", high: "🟠", medium: "🟡", low: "🟢" };
 
   const signalLines = top3
-    .map((s) => `${severityEmoji[s.severity] ?? "⚪"} *${s.type}* — ${s.summary}`)
+    .map((s) => `${severityEmoji[s.severity] ?? "⚪"} *${categoryLabel(s.type)}* — ${s.summary}`)
     .join("\n");
 
   const blocks = [

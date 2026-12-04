@@ -45,6 +45,35 @@ const ScoreSupplier = z.object({
   forceRefresh: z.boolean().optional(),
 });
 
+// ~200 rows of name/country/category/criticality/threshold fit easily.
+const MAX_IMPORT_CSV_CHARS = 128 * 1024;
+
+const SupplierImport = z.object({
+  csv: z.string({ error: "is required" }).min(1, "is required").max(MAX_IMPORT_CSV_CHARS, "is too large (max 128 KB)"),
+  dryRun: z.boolean({ error: "must be true or false" }).optional(),
+});
+
+const ActorName = z.string({ error: "is required" }).trim().min(1, "is required").max(100);
+const ActionNote = z.string().trim().max(2000).nullable().optional();
+
+const ActionCreate = z.object({
+  supplierId: Id,
+  subjectType: z.enum(["signal", "screening_match", "supplier"], { error: "must be signal, screening_match or supplier" }),
+  subjectId: Id.nullable().optional(),
+  action: z.enum(["reviewed", "no_action", "action_taken", "escalated", "resolved"], {
+    error: "must be reviewed, no_action, action_taken, escalated or resolved",
+  }),
+  note: ActionNote,
+  actorName: ActorName,
+});
+
+const MatchReview = z.object({
+  matchId: Id,
+  decision: z.enum(["confirmed", "dismissed"], { error: "must be confirmed or dismissed" }),
+  note: ActionNote,
+  actorName: ActorName,
+});
+
 const RecipientCreate = z.object({
   channel: z.enum(["email", "slack"], { error: "must be email or slack" }),
   destination: z.string({ error: "is required" }).trim().min(1, "is required").max(500),
@@ -66,6 +95,10 @@ module.exports = {
   SupplierCreate,
   SupplierUpdate,
   ScoreSupplier,
+  SupplierImport,
+  MAX_IMPORT_CSV_CHARS,
+  ActionCreate,
+  MatchReview,
   RecipientCreate,
   RecipientResend,
   RecipientToggle,

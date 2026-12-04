@@ -7,7 +7,8 @@
  *                      last score is 8+ days old). A light check escalates to
  *                      a full re-score on its own when it finds material news.
  *   • Free (starter) → one full scan on Mondays.
- *   • status !== active → never scanned.
+ *   • Partner / invoiced grants (lib/plan.js) scan as their granted tier.
+ *   • status !== active and no running grant → never scanned.
  *   • Each user is capped at their plan's supplier limit (oldest suppliers
  *     first), so a downgraded account isn't still scanning 25 suppliers.
  *
@@ -22,6 +23,7 @@ const { schedule } = require("@netlify/functions");
 const { createClient } = require("@supabase/supabase-js");
 const { pickScanMode } = require("./lib/agent/scan-mode");
 const { TIER_LIMITS } = require("./suppliers");
+const { PLAN_COLUMNS, resolvePlan } = require("./lib/plan");
 
 const PAGE_SIZE    = 1000;   // PostgREST's default max rows per response
 const ENQUEUE_CHUNK = 500;
@@ -54,8 +56,10 @@ function selectScheduledJobs(suppliers, subsByUser, now, { lightEnabled = true }
   const jobs = [];
   for (const [userId, list] of byUser) {
     const sub = subsByUser.get(userId);
-    if (!sub || sub.status !== "active") continue;
-    const tier = Object.hasOwn(TIER_LIMITS, sub.tier) ? sub.tier : "starter";
+    if (!sub) continue;
+    // Lapsed Stripe plan with no running grant → not scanned at all.
+    const { tier, source } = resolvePlan(sub, now);
+    if (source === "none") continue;
 
     const capped = [...list]
       .sort((a, b) =>
@@ -97,7 +101,7 @@ async function loadSubscriptions(supabase, userIds) {
   for (let i = 0; i < userIds.length; i += USER_ID_CHUNK) {
     const { data, error } = await supabase
       .from("user_subscriptions")
-      .select("user_id, tier, status")
+      .select(`user_id, ${PLAN_COLUMNS}`)
       .in("user_id", userIds.slice(i, i + USER_ID_CHUNK));
     if (error) throw error;
     for (const r of data ?? []) subs.set(r.user_id, r);

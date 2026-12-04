@@ -27,7 +27,7 @@ const {
   unsubscribeUrl,
   unsubscribeHeaders,
 } = require("./lib/digest");
-const { effectiveTier } = require("./suppliers");
+const { PLAN_COLUMNS, effectiveTier } = require("./lib/plan");
 const { captureError } = require("./lib/sentry");
 
 const TIME_BUDGET_MS = 20_000;       // stay well inside the scheduled-function limit
@@ -149,14 +149,14 @@ const handler = async () => {
     }
 
     // ── 2. Who is due today ─────────────────────────────────────────────────
-    const subs  = await loadIn(supabase, "user_subscriptions", "user_id, tier, status", "user_id", userIds);
+    const subs  = await loadIn(supabase, "user_subscriptions", `user_id, ${PLAN_COLUMNS}`, "user_id", userIds);
     const prefs = await loadIn(supabase, "email_preferences", "user_id, digest", "user_id", userIds);
     const subByUser  = new Map(subs.map((r) => [r.user_id, r]));
     const prefByUser = new Map(prefs.map((r) => [r.user_id, r.digest]));
 
     const due = [];
     for (const userId of userIds) {
-      const frequency = digestFrequency(prefByUser.get(userId), effectiveTier(subByUser.get(userId)));
+      const frequency = digestFrequency(prefByUser.get(userId), effectiveTier(subByUser.get(userId), now));
       if (isDigestDue(frequency, now)) {
         due.push({ userId, frequency, dedupeKey: `digest:${userId}:${today}` });
       }

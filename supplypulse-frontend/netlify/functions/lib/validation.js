@@ -10,6 +10,7 @@
 
 const { z } = require("zod");
 const { sanitizeUrl } = require("./sanitize");
+const { RISK_CATEGORY_KEYS } = require("./risk-categories");
 
 // Accepts a URL string only if it parses AND uses http(s); otherwise null.
 // Wrap inside a Zod schema so SignalSchema can stay declarative.
@@ -21,13 +22,8 @@ const SafeUrlNullable = z
 
 // ─── Shared primitives ────────────────────────────────────────────────────────
 
-const SignalTypeEnum = z.enum([
-  "news",
-  "financial",
-  "legal",
-  "operational",
-  "leadership",
-]);
+// Single source: lib/risk-categories.js (also the DB CHECK, migration 0013).
+const SignalTypeEnum = z.enum(RISK_CATEGORY_KEYS);
 
 const SeverityEnum = z.enum(["low", "medium", "high", "critical"]);
 

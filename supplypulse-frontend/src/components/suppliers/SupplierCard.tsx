@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Clock, Pencil } from "lucide-react";
 import ScanButton from "@/components/suppliers/ScanButton";
+import CoverageBadge from "@/components/suppliers/CoverageBadge";
 import {
   getScoreColor,
   getScoreTier,
@@ -185,6 +186,9 @@ export default function SupplierCard({ supplier }: Props) {
             )}
           </div>
         )}
+
+        {/* ── Coverage (only meaningful once scored) ── */}
+        {latestScore && supplier.coverage && <CoverageBadge coverage={supplier.coverage} />}
 
         {/* ── Summary excerpt ── */}
         {latestScore?.summary && (

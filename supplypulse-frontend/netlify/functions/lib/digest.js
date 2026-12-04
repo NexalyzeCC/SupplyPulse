@@ -79,9 +79,13 @@ function summarizeSuppliers(suppliers, scores, start) {
   });
 }
 
-/** Signed, long-lived link that turns the digest off without logging in. */
-function unsubscribeUrl(userId) {
-  const token = signToken("unsubscribe", { u: userId }, UNSUBSCRIBE_TTL_SECONDS);
+/**
+ * Signed, long-lived link that turns one kind of email off without logging in:
+ * "digest" (the score digest) or "report" (the monthly report email).
+ */
+function unsubscribeUrl(userId, kind = "digest") {
+  const data = kind === "report" ? { u: userId, k: "report" } : { u: userId };
+  const token = signToken("unsubscribe", data, UNSUBSCRIBE_TTL_SECONDS);
   return `${appUrl()}/api/email-unsubscribe?token=${encodeURIComponent(token)}`;
 }
 

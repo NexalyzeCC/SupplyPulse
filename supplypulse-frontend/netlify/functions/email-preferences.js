@@ -1,10 +1,11 @@
 /**
  * /.netlify/functions/email-preferences
  *
- * GET — { digest: "off"|"weekly"|"daily", dailyAllowed: boolean }
+ * GET — { digest: "off"|"weekly"|"daily", dailyAllowed: boolean, monthlyReport: boolean }
  *       `digest` is what the user actually receives (daily falls back to
- *       weekly on the free plan); no stored row means the default (weekly).
- * PUT — { digest } to change it. "daily" requires a paid plan.
+ *       weekly on the free plan); no stored row means the defaults (weekly,
+ *       monthly report on).
+ * PUT — { digest?, monthlyReport? } to change either. "daily" requires a paid plan.
  *
  * Auth: Bearer token required.
  */
@@ -16,7 +17,7 @@ const { enforceRateLimit, LIMITS } = require("./lib/rate-limit");
 const { parseJsonBody } = require("./lib/http");
 const { captureError } = require("./lib/sentry");
 const { DIGEST_OPTIONS, dailyAllowed, digestFrequency } = require("./lib/digest");
-const { effectiveTier } = require("./suppliers");
+const { loadPlan } = require("./lib/plan");
 
 function json(statusCode, body) {
   return {
@@ -35,13 +36,7 @@ function getServiceClient() {
 }
 
 async function userTier(supabase, userId) {
-  const { data, error } = await supabase
-    .from("user_subscriptions")
-    .select("tier, status")
-    .eq("user_id", userId)
-    .maybeSingle();
-  if (error) throw error;
-  return effectiveTier(data);
+  return (await loadPlan(supabase, userId)).tier;
 }
 
 exports.handler = async (event) => {
@@ -63,11 +58,15 @@ exports.handler = async (event) => {
     if (event.httpMethod === "GET") {
       const { data, error } = await supabase
         .from("email_preferences")
-        .select("digest")
+        .select("digest, monthly_report")
         .eq("user_id", user.id)
         .maybeSingle();
       if (error) throw error;
-      return json(200, { digest: digestFrequency(data?.digest, tier), dailyAllowed: allowDaily });
+      return json(200, {
+        digest: digestFrequency(data?.digest, tier),
+        dailyAllowed: allowDaily,
+        monthlyReport: data?.monthly_report ?? true,
+      });
     }
 
     if (event.httpMethod === "PUT") {
@@ -75,22 +74,35 @@ exports.handler = async (event) => {
       if (parsed.response) return parsed.response;
       const body = parsed.data ?? {};
 
-      const digest = body.digest;
-      if (!DIGEST_OPTIONS.has(digest)) {
+      const { digest, monthlyReport } = body;
+      if (digest === undefined && monthlyReport === undefined) {
+        return json(400, { error: "Nothing to change" });
+      }
+      if (digest !== undefined && !DIGEST_OPTIONS.has(digest)) {
         return json(400, { error: "digest must be off, weekly or daily" });
+      }
+      if (monthlyReport !== undefined && typeof monthlyReport !== "boolean") {
+        return json(400, { error: "monthlyReport must be true or false" });
       }
       if (digest === "daily" && !allowDaily) {
         return json(403, { error: "Daily digests are available on the Teams and Business plans." });
       }
 
-      const { error } = await supabase
+      // Upsert only the columns sent: the other keeps its stored value.
+      const row = { user_id: user.id, updated_at: new Date().toISOString() };
+      if (digest !== undefined) row.digest = digest;
+      if (monthlyReport !== undefined) row.monthly_report = monthlyReport;
+      const { data, error } = await supabase
         .from("email_preferences")
-        .upsert(
-          { user_id: user.id, digest, updated_at: new Date().toISOString() },
-          { onConflict: "user_id" },
-        );
+        .upsert(row, { onConflict: "user_id" })
+        .select("digest, monthly_report")
+        .single();
       if (error) throw error;
-      return json(200, { digest, dailyAllowed: allowDaily });
+      return json(200, {
+        digest: digestFrequency(data?.digest, tier),
+        dailyAllowed: allowDaily,
+        monthlyReport: data?.monthly_report ?? true,
+      });
     }
 
     return { statusCode: 405, headers: HEADERS, body: "Method Not Allowed" };

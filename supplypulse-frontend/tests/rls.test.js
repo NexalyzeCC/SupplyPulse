@@ -1,5 +1,5 @@
 /**
- * Row-level security isolation tests (migrations 0008, 0009).
+ * Row-level security isolation tests (migrations 0008, 0009, 0011–0017).
  *
  * Talks to a real Supabase stack, so it only runs when these are set:
  *   RLS_TEST_SUPABASE_URL, RLS_TEST_ANON_KEY, RLS_TEST_SERVICE_ROLE_KEY
@@ -79,7 +79,7 @@ describe.skipIf(!enabled)("RLS isolation", () => {
     if (!admin) return;
     // scan_jobs no longer cascade from suppliers (0009).
     await admin.from("scan_jobs").delete().in("user_id", [ids.userA, ids.userB].filter(Boolean));
-    await admin.from("suppliers").delete().in("id", [ids.supA, ids.supB, ids.supC].filter(Boolean));
+    await admin.from("suppliers").delete().in("id", [ids.supA, ids.supB, ids.supC, ids.supD, ids.supE].filter(Boolean));
     for (const id of [ids.userA, ids.userB].filter(Boolean)) {
       await admin.auth.admin.deleteUser(id);
     }
@@ -264,6 +264,149 @@ describe.skipIf(!enabled)("RLS isolation", () => {
     const { data } = await admin.from("suppliers").select("last_scored_at, last_checked_at").eq("id", ids.supA).single();
     expect(data.last_scored_at).toBeTruthy();
     expect(data.last_checked_at).toBeTruthy();
+  });
+
+  // ── 0012: partner access grants and import scans ────────────────────────
+
+  it("blocks users from granting themselves partner access", async () => {
+    await expectDenied(
+      asA.from("user_subscriptions")
+        .update({ grant_tier: "enterprise", grant_until: "2099-01-01", grant_kind: "partner" })
+        .eq("user_id", ids.userA).select(),
+      async () => {
+        const { data } = await admin.from("user_subscriptions").select("grant_tier").eq("user_id", ids.userA).single();
+        expect(data.grant_tier).toBeNull();
+      },
+    );
+  });
+
+  it("lets users read their own grant but not anyone else's", async () => {
+    const set = await admin.from("user_subscriptions")
+      .update({ grant_tier: "pro", grant_until: "2099-01-01", grant_kind: "partner" })
+      .eq("user_id", ids.userB);
+    expect(set.error).toBeNull();
+    const { data } = await asA.from("user_subscriptions").select("user_id, grant_tier");
+    expect(data.map((r) => r.user_id)).toEqual([ids.userA]);
+    await admin.from("user_subscriptions")
+      .update({ grant_tier: null, grant_until: null, grant_kind: null }).eq("user_id", ids.userB);
+  });
+
+  it("rejects incomplete or unknown grants even for the service role", async () => {
+    const partial = await admin.from("user_subscriptions")
+      .update({ grant_tier: "pro" }).eq("user_id", ids.userA);
+    expect(partial.error).toBeTruthy();
+    const badTier = await admin.from("user_subscriptions")
+      .update({ grant_tier: "starter", grant_until: "2099-01-01", grant_kind: "partner" }).eq("user_id", ids.userA);
+    expect(badTier.error).toBeTruthy();
+  });
+
+  it("enqueue_scan_jobs accepts source 'import' and never 'manual'", async () => {
+    ids.supD = await seed("suppliers", { user_id: ids.userA, name: "D Corp" });
+    ids.supE = await seed("suppliers", { user_id: ids.userA, name: "E Corp" });
+    const res = await admin.rpc("enqueue_scan_jobs", {
+      p_jobs: [
+        { supplier_id: ids.supD, user_id: ids.userA, mode: "full", source: "import" },
+        { supplier_id: ids.supE, user_id: ids.userA, mode: "full", source: "manual" },
+      ],
+    });
+    expect(res.error).toBeNull();
+    expect(res.data).toBe(2);
+    const { data } = await admin.from("scan_jobs").select("supplier_id, source").in("supplier_id", [ids.supD, ids.supE]);
+    const bySupplier = Object.fromEntries(data.map((r) => [r.supplier_id, r.source]));
+    expect(bySupplier[ids.supD]).toBe("import");
+    expect(bySupplier[ids.supE]).toBe("scheduled");
+  });
+
+  // ── 0013–0017: risk categories, coverage, screening, action log, reports ──
+
+  it("accepts the new risk categories and rejects unknown ones (0013)", async () => {
+    const ok = await admin.from("supplier_signals").insert({
+      score_id: ids.scoreA, supplier_id: ids.supA, type: "forced_labour", severity: "high", summary: "a",
+      source_url: "https://news.example.org/1",
+    });
+    expect(ok.error).toBeNull();
+    const bad = await admin.from("supplier_signals").insert({
+      score_id: ids.scoreA, supplier_id: ids.supA, type: "bogus", severity: "low", summary: "a",
+    });
+    expect(bad.error).toBeTruthy();
+  });
+
+  it("supplier_coverage returns only the caller's suppliers (0014)", async () => {
+    const { data, error } = await asA.rpc("supplier_coverage", { p_days: 90 });
+    expect(error).toBeNull();
+    // Earlier tests add more suppliers for A, so compare with all of A's.
+    const own = await admin.from("suppliers").select("id").eq("user_id", ids.userA);
+    expect(own.error).toBeNull();
+    const got = new Set(data.map((r) => r.supplier_id));
+    expect(got).toEqual(new Set(own.data.map((r) => r.id)));
+    expect(got.has(ids.supA)).toBe(true);
+    expect(got.has(ids.supB)).toBe(false);
+    const anonRes = await anon.rpc("supplier_coverage", { p_days: 90 });
+    expect(anonRes.error).toBeTruthy();
+  });
+
+  it.each(["watchlist_lists", "watchlist_entries", "screening_matches", "supplier_actions", "monthly_reports"])(
+    "keeps %s service-only (0015–0017)",
+    async (table) => {
+      const { error } = await asA.from(table).select("*").limit(1);
+      expect(error, `authenticated read on ${table}`).toBeTruthy();
+      const anonRes = await anon.from(table).select("*").limit(1);
+      expect(anonRes.error, `anon read on ${table}`).toBeTruthy();
+    },
+  );
+
+  it("makes the action log append-only, even for the service role (0016)", async () => {
+    const id = await seed("supplier_actions", {
+      user_id: ids.userA, supplier_id: ids.supA, supplier_name: "A Corp",
+      subject_type: "supplier", action: "reviewed", actor_name: "Tester",
+    });
+    const upd = await admin.from("supplier_actions").update({ note: "changed" }).eq("id", id);
+    expect(upd.error).toBeTruthy();
+    const del = await admin.from("supplier_actions").delete().eq("id", id);
+    expect(del.error).toBeTruthy();
+    const { data } = await admin.from("supplier_actions").select("note").eq("id", id).single();
+    expect(data.note).toBeNull();
+  });
+
+  it("keeps action history when the supplier is deleted (0016)", async () => {
+    const supF = await seed("suppliers", { user_id: ids.userA, name: "F Corp" });
+    const id = await seed("supplier_actions", {
+      user_id: ids.userA, supplier_id: supF, supplier_name: "F Corp",
+      subject_type: "supplier", action: "no_action", actor_name: "Tester",
+    });
+    const del = await admin.from("suppliers").delete().eq("id", supF);
+    expect(del.error).toBeNull();
+    const { data } = await admin.from("supplier_actions").select("supplier_id, supplier_name").eq("id", id).single();
+    expect(data).toEqual({ supplier_id: null, supplier_name: "F Corp" });
+  });
+
+  it("stores one report per user and month, on the 1st only (0017)", async () => {
+    const first = await admin.from("monthly_reports").insert({ user_id: ids.userA, month: "2026-11-01", data: {} });
+    expect(first.error).toBeNull();
+    const dup = await admin.from("monthly_reports").insert({ user_id: ids.userA, month: "2026-11-01", data: {} });
+    expect(dup.error?.code).toBe("23505");
+    const midMonth = await admin.from("monthly_reports").insert({ user_id: ids.userA, month: "2026-11-15", data: {} });
+    expect(midMonth.error).toBeTruthy();
+  });
+
+  it("allows the new email kinds and the monthly report preference (0017)", async () => {
+    const { data, error } = await admin
+      .from("email_log")
+      .insert([
+        { user_id: ids.userA, kind: "monthly_report", to_email: "a@example.com", status: "skipped" },
+        { user_id: ids.userA, kind: "onboarding_reminder", to_email: "a@example.com", status: "skipped" },
+      ])
+      .select("id");
+    expect(error).toBeNull();
+    await admin.from("email_log").delete().in("id", data.map((r) => r.id));
+
+    const pref = await admin
+      .from("email_preferences")
+      .upsert({ user_id: ids.userA, monthly_report: false }, { onConflict: "user_id" })
+      .select("digest, monthly_report")
+      .single();
+    expect(pref.error).toBeNull();
+    expect(pref.data).toEqual({ digest: "weekly", monthly_report: false });
   });
 
   it("rejects non-Slack webhook hosts even for the service role", async () => {

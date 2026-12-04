@@ -21,6 +21,8 @@ const RATES = {
   "gpt-5-nano":  { input: 0.05, output: 0.40 },
   [GEMINI + "-2.5-pro"]:   { input: 1.25, output: 10.00 },
   [GEMINI + "-2.5-flash"]: { input: 0.30, output: 2.50 },
+  // Third-party listings (Dec 2026); verify on Google's pricing page.
+  [GEMINI + "-3.5-flash"]: { input: 1.50, output: 9.00 },
 };
 
 const DEFAULT_TAVILY_USD_PER_CREDIT = 0.008;

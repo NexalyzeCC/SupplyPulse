@@ -24,11 +24,15 @@ export interface SupplierScore {
   created_at: string;
 }
 
+import type { RiskCategory } from "@/lib/risk-categories";
+import type { Coverage } from "@/lib/coverage";
+
 export interface Signal {
   id: string;
   supplier_id: string;
   score_id: string;
-  type: "news" | "legal" | "financial" | "leadership" | "operational";
+  /** Risk category — src/lib/risk-categories.ts. */
+  type: RiskCategory;
   severity: "low" | "medium" | "high" | "critical";
   summary: string;
   source_url: string | null;
@@ -47,6 +51,8 @@ export interface Recommendation {
 /** Supplier row joined with its single most-recent score (null if never scanned). */
 export type SupplierWithScore = Supplier & {
   latestScore: SupplierScore | null;
+  /** Source coverage over the last 90 days (supplier_coverage RPC). */
+  coverage?: Coverage;
 };
 
 export interface AlertLogEntry {
