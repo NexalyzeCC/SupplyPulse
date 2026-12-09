@@ -19,7 +19,7 @@
   "dependencies": {
     "@netlify/functions": "^5.2.1",
     "@sentry/node": "^11.22.0",
-    "@stripe/stripe-js": "^9.5.0",
+    "@stripe/stripe-js": "^10.4.0",
     "@supabase/ssr": "^0.10.3",
     "@supabase/supabase-js": "^2.105.4",
     "@tailwindcss/postcss": "^4",
