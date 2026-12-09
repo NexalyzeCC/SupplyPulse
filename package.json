@@ -1,5 +1,5 @@
 {
   "dependencies": {
-    "supabase": "^2.120.0"
+    "supabase": "^3.5.0"
   }
 }
